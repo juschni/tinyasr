@@ -88,7 +88,7 @@ const LANG_MODEL: &[(&str, &str)] = &[
     ("lo", "th-lo.tzf"),
     ("my", "my.tzf"),
     ("gu", "gu-bn-pa-si-or-as.tzf"),
-    ("bn", "gu-bn-pa-si-or-as.tzf"),
+    ("bn", "bn.tzf"),
     ("pa", "gu-bn-pa-si-or-as.tzf"),
     ("si", "gu-bn-pa-si-or-as.tzf"),
     ("or", "gu-bn-pa-si-or-as.tzf"),
@@ -134,8 +134,9 @@ Verwendung: transcribe <datei> [-l de] [--json] [--srt] [--beam 4] [--words \"..
   --srt                Untertitel im SRT-Format
   --beam <n>           4 = genau (Standard), 1 = schnell
   --words <liste>      eigene Wörter, durch Komma getrennt
-  --threads <n>        Threads, Standard: automatisch bis 4
+  --threads <n>        Rechenkerne, 0 oder weglassen = automatisch bis 4
   --probs              bei -l auto die Top-Sprachen mit Prozent zeigen
+                       ohne -l auto nur ein Hinweis
   --pack en-fa         älteres Englisch/Persisch-Modell verwenden
   --list-langs         verfügbare Sprachcodes anzeigen
   --models <ordner>    Ordner mit den .tzf.gz-Modellen
@@ -181,7 +182,8 @@ fn parse_args() -> Args {
             "--list-langs" => list_langs = true,
             "--probs" => probs = true,
             "--threads" => {
-                threads = Some(it.next().unwrap_or_else(|| usage(2)).parse().unwrap_or_else(|_| usage(2)));
+                let n: usize = it.next().unwrap_or_else(|| usage(2)).parse().unwrap_or_else(|_| usage(2));
+                threads = if n == 0 { None } else { Some(n) };
             }
             "--pack" => {
                 pack = Some(it.next().unwrap_or_else(|| usage(2)));
@@ -217,6 +219,10 @@ fn parse_args() -> Args {
     }
     if !list_langs && file.is_none() {
         usage(2);
+    }
+    if json && srt {
+        eprintln!("Bitte nur --json oder --srt wählen, nicht beides.");
+        std::process::exit(2);
     }
     Args { file, lang, json, srt, beam, words, list_langs, threads, probs, pack, models }
 }
@@ -470,6 +476,9 @@ fn run() -> Result<(), String> {
     let pcm = decode_audio(file)?;
 
     let mut lang_key = norm_lang(&args.lang);
+    if args.probs && lang_key != "auto" {
+        eprintln!("Hinweis: --probs gilt nur zusammen mit -l auto.");
+    }
     if lang_key == "auto" {
         lang_key = canonical_lang(&detect_lang(&dir, &pcm, threads, args.probs)?);
     } else {
@@ -514,6 +523,9 @@ fn run() -> Result<(), String> {
     eprintln!("Erkenne {:.1} s Audio …", pcm.len() as f32 / SAMPLE_RATE as f32);
     let words = transcribe(&models, lang, &pcm, args.beam, &args.words)?;
     let text = join_words(&words);
+    if text.trim().is_empty() {
+        return Err("Kein Text erkannt. Prüfe die Sprache oder nutze -l auto.".into());
+    }
 
     let mut stdout = io::stdout().lock();
     if args.json {

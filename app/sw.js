@@ -1,4 +1,4 @@
-const CACHE = "diktat-v3";
+const CACHE = "diktat-v4";
 const SHELL = [
   "./",
   "./index.html",
@@ -15,11 +15,29 @@ const SHELL = [
   "./tinyasr-mt.wasm",
   "./tinyasr-mt-relaxed.wasm",
 ];
+const STARTUP = [
+  "models/silero_vad.onnx.gz",
+  "models/tinylid.bin.gz",
+  "models/tinypar.tpar.gz",
+  "models/fr-de.tzf.gz",
+  "__cursor/assets/models/silero_vad.onnx",
+  "__cursor/assets/models/tinylid.bin",
+  "__cursor/assets/models/tinypar.tpar",
+  "__cursor/assets/models/fr-de.tzf",
+];
+
+async function cacheOne(cache, url) {
+  try {
+    const res = await fetch(url);
+    if (res && res.ok) await cache.put(url, res);
+  } catch {}
+}
 
 self.addEventListener("install", ev => {
   ev.waitUntil((async () => {
     const cache = await caches.open(CACHE);
     await cache.addAll(SHELL);
+    await Promise.all(STARTUP.map(url => cacheOne(cache, url)));
     self.skipWaiting();
   })());
 });
@@ -41,6 +59,11 @@ function withIsolation(res) {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
 }
 
+function cacheable(url) {
+  return url.pathname.includes("/models/") || url.pathname.includes("/__cursor/assets/models/")
+    || SHELL.some(item => url.pathname.endsWith(item.replace("./", "/")) || url.pathname.endsWith(item.slice(1)));
+}
+
 self.addEventListener("fetch", ev => {
   const req = ev.request;
   if (req.method !== "GET") return;
@@ -48,12 +71,11 @@ self.addEventListener("fetch", ev => {
   ev.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const url = new URL(req.url);
-    const model = url.pathname.includes("/models/") || url.pathname.includes("/__cursor/assets/models/");
     const cached = await cache.match(req, { ignoreSearch: true });
-    if (model && cached) return withIsolation(cached);
+    if (cached && cacheable(url)) return withIsolation(cached);
     try {
       const fresh = await fetch(req);
-      if (fresh && fresh.ok) cache.put(req, fresh.clone());
+      if (fresh && fresh.ok) await cache.put(req, fresh.clone());
       return withIsolation(fresh);
     } catch (err) {
       if (cached) return withIsolation(cached);

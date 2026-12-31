@@ -33,7 +33,7 @@
         <span>Sprache</span>
         <select id="lang"></select>
       </label>
-      <p class="hint">Deutsch ist vorausgewählt. „Automatisch erkennen“ hört kurz hin und wählt die Sprache selbst.</p>
+      <p class="hint">Deutsch ist vorausgewählt. „Automatisch erkennen“ wertet die Aufnahme aus und wählt die Sprache.</p>
 
       <div class="actions">
         <button type="button" id="mic" class="primary" disabled>Aufnahme starten</button>
@@ -43,13 +43,13 @@
         </label>
       </div>
 
-      <p id="status" class="status">App wird geladen …</p>
       <div id="progressWrap" class="progress-wrap" hidden>
         <progress id="progress" max="1" value="0"></progress>
         <span id="progressLabel"></span>
       </div>
+      <p id="status" class="status">App wird geladen …</p>
       <p id="timer" class="timer" hidden>0:00</p>
-      <audio id="player" controls hidden></audio>
+      <video id="player" controls hidden playsinline></video>
 
       <details class="advanced">
         <summary>Erweitert</summary>
@@ -60,14 +60,14 @@
             <option value="1">Schnell</option>
           </select>
         </label>
-        <p class="hint">„Genau“ ist die normale Qualität der Bibliothek. „Schnell“ ist etwas ungenauer, dafür flotter.</p>
+        <p class="hint">„Genau“ ist die normale Erkennung. „Schnell“ ist etwas ungenauer, dafür flotter.</p>
         <label class="field">
           <span>Eigene Wörter</span>
           <input type="text" id="words" maxlength="200" placeholder="z. B. Namen, Orte, Fachbegriffe">
         </label>
         <p class="hint">Seltene Wörter, getrennt durch Komma. Die Erkennung bevorzugt sie dann eher.</p>
         <label class="field">
-          <span>Threads</span>
+          <span>Rechenkerne</span>
           <select id="threads">
             <option value="auto" selected>Automatisch (Standard)</option>
             <option value="1">1</option>
@@ -75,7 +75,7 @@
             <option value="4">4</option>
           </select>
         </label>
-        <p class="hint">Mehr Threads können schneller sein. Automatisch nimmt bis zu 4, wenn der Browser das erlaubt.</p>
+        <p class="hint">Mehr Rechenkerne können schneller sein. Automatisch nimmt bis zu 4, wenn der Browser das erlaubt.</p>
         <label class="check">
           <input type="checkbox" id="lowcpu">
           <span>Sparmodus fürs Handy</span>
@@ -97,12 +97,12 @@
         <h2>Text</h2>
         <div class="out-actions">
           <button type="button" id="copy" disabled>Kopieren</button>
-          <button type="button" id="txt" disabled>.txt</button>
-          <button type="button" id="srt" disabled>.srt</button>
+          <button type="button" id="txt" disabled>Textdatei</button>
+          <button type="button" id="srt" disabled>Untertitel</button>
           <button type="button" id="clear" disabled>Leeren</button>
         </div>
       </div>
-      <p class="hint">Satzzeichen und Großschreibung setzt die Erkennung selbst. Ein Wort antippen spielt die Stelle ab. „.srt“ speichert Untertitel mit Zeiten.</p>
+      <p class="hint">Satzzeichen und Großschreibung entstehen automatisch. Ein Wort antippen spielt die Stelle ab. „Untertitel“ speichert die Zeiten.</p>
       <div id="out" class="out" tabindex="0">
         <span class="empty">Hier erscheint der erkannte Text.</span>
       </div>
@@ -111,10 +111,10 @@
     <section class="help card">
       <h2>So geht’s</h2>
       <ol>
-        <li>Beim ersten Mal lädt die App das Sprachmodell. Der Fortschritt steht oben.</li>
+        <li>Beim ersten Mal lädt die App das Sprachmodell. Der Fortschritt erscheint bei den Knöpfen.</li>
         <li><strong>Aufnahme starten</strong>, sprechen, <strong>Stopp</strong>. Währenddessen erscheint schon Text.</li>
-        <li>Oder <strong>Datei wählen</strong>. Danach kopieren oder als .txt bzw. .srt speichern.</li>
-        <li>Installieren: Browser-Menü „Zum Home-Bildschirm“ bzw. „App installieren“. Danach geht Diktat auch ohne Netz, sobald das Modell einmal geladen wurde.</li>
+        <li>Oder <strong>Datei wählen</strong>. Danach kopieren oder als Textdatei bzw. Untertitel speichern.</li>
+        <li>Installieren: Browser-Menü „Zum Home-Bildschirm“ bzw. „App installieren“. Nach dem ersten Laden mit Netz geht Diktat auch ohne Netz.</li>
       </ol>
       <p class="note">Auf dem iPhone braucht das Mikrofon HTTPS. Nach dem ersten Besuch die Seite einmal neu öffnen, falls die Installation hakt.</p>
     </section>

@@ -211,6 +211,19 @@ onmessage = async ev => {
       if (!S) throw new Error(e || "Live-Erkennung konnte nicht starten");
       applyContext("session", S, m.words);
       postMessage({ type: "started" });
+    } else if (m.type === "replay") {
+      if (S) { x.tinyasr_session_free(S); S = 0; }
+      M = models[m.file];
+      const l = cstr(m.lang), err = x.tinyasr_alloc(512);
+      mem()[err] = 0;
+      S = x.tinyasr_session_new(M, l[0], x.tinyasr_clock(), m.beam || 4, m.lowCpu ? 1 : 0, err, 512);
+      const e = str(err);
+      free(l); x.tinyasr_dealloc(err, 512);
+      if (!S) throw new Error(e || "Live-Erkennung konnte nicht starten");
+      applyContext("session", S, m.words);
+      const evs = [];
+      for (const c of m.chunks) evs.push(...JSON.parse(str(withPcm(c, p => x.tinyasr_session_push(S, p, c.length)))));
+      postMessage({ type: "events", reset: true, ev: evs });
     } else if (m.type === "audio") {
       if (S) postMessage({ type: "events", ev: JSON.parse(str(withPcm(m.x, p => x.tinyasr_session_push(S, p, m.x.length)))) });
     } else if (m.type === "stop") {

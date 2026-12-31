@@ -2,6 +2,14 @@ const $ = id => document.getElementById(id);
 const LANGS = window.DIKTAT_LANGS;
 const MODEL_BASES = ["models/", "__cursor/assets/models/", "../models/"];
 const status = t => { $("status").textContent = t; };
+function userFacing(err) {
+  const m = String(err && err.message || err || "");
+  if (/Failed to fetch|NetworkError|nicht gefunden|Load failed/i.test(m)) {
+    return "Die benötigten Dateien sind gerade nicht erreichbar. Bitte die Seite einmal mit Netz laden.";
+  }
+  return m.replace(/\.\.\/models\/\S+/g, "Modell").replace(/models\/\S+/g, "Modell");
+}
+const emptyHint = "Kein Text erkannt. Prüfe die Sprache oder wähle „Automatisch erkennen“.";
 const isAuto = () => $("lang").value === "auto";
 const langInfo = code => LANGS.find(l => l[0] === (code || $("lang").value)) || LANGS[0];
 const beam = () => +$("beam").value || 4;
@@ -19,7 +27,7 @@ function threadCount() {
 
 let worker, ready = false, lidReady = false, recording = null, recChunks = [], recStarted = 0, timerId = 0;
 let words = [], liveOpen = [], liveTail = [], busy = false, live = false, starting = false;
-let audioUrl = null, bootPack = null;
+let audioUrl = null, bootPack = null, autoRec = null;
 const loaded = {}, loading = {};
 
 function fillLangs() {
@@ -242,7 +250,8 @@ function concatPcm(chunks) {
   return x;
 }
 
-function applyEvents(evs) {
+function applyEvents(evs, reset) {
+  if (reset) { words = []; liveOpen = []; liveTail = []; }
   for (const e of evs || []) {
     if (e.type === "commit") {
       words.push(...e.words);
@@ -302,6 +311,7 @@ function showLid(top) {
 
 function nameOf(code) {
   const hit = LANGS.find(l => l[0] === code || l[0].split("-")[0] === code);
+  if (code === "other") return "andere";
   return hit ? hit[1] : code;
 }
 
@@ -368,9 +378,9 @@ async function transcribeFile(file) {
     $("savewav").disabled = true;
     const info = await resolveLang(pcm);
     await transcribePcm(pcm, info);
-    status(words.length ? "Fertig. Du kannst den Text kopieren oder speichern." : "Es wurde keine Sprache erkannt.");
+    status(words.length ? "Fertig. Du kannst den Text kopieren oder speichern." : emptyHint);
   } catch (err) {
-    status("Die Datei konnte nicht gelesen werden: " + err.message);
+    status("Die Datei konnte nicht gelesen werden. " + userFacing(err));
   } finally {
     showProgress(false);
     setBusy(false);
@@ -413,22 +423,22 @@ async function startMic() {
   liveOpen = [];
   liveTail = [];
   render();
-  live = !isAuto();
-  if (live) {
-    const info = withPack(langInfo());
-    await getModel(info[2], info[3], info[1]);
-    await new Promise((resolve, reject) => {
-      const on = ev => {
-        if (ev.data.type === "started") { worker.removeEventListener("message", on); resolve(); }
-        else if (ev.data.type === "error") { worker.removeEventListener("message", on); reject(new Error(ev.data.text)); }
-      };
-      worker.addEventListener("message", on);
-      worker.postMessage({ type: "start", file: withPack(info)[2], lang: info[0], beam: beam(), words: hotwords(), lowCpu: lowCpu() });
-    });
-  }
+  live = true;
+  const info = isAuto() ? withPack(langInfo("de")) : withPack(langInfo());
+  autoRec = isAuto() ? { lang: "de", file: info[2], busy: false, checked: 0 } : null;
+  await getModel(info[2], info[3], info[1]);
+  await new Promise((resolve, reject) => {
+    const on = ev => {
+      if (ev.data.type === "started") { worker.removeEventListener("message", on); resolve(); }
+      else if (ev.data.type === "error") { worker.removeEventListener("message", on); reject(new Error(ev.data.text)); }
+    };
+    worker.addEventListener("message", on);
+    worker.postMessage({ type: "start", file: info[2], lang: info[0], beam: beam(), words: hotwords(), lowCpu: lowCpu() });
+  });
   const rec = await openMic(x => {
     recChunks.push(x.slice());
     if (live) worker.postMessage({ type: "audio", x }, [x.buffer]);
+    if (autoRec) maybeDetectLive();
   });
   recording = rec;
   recStarted = Date.now();
@@ -440,7 +450,47 @@ async function startMic() {
   $("mic").disabled = false;
   setBusy(false);
   $("mic").disabled = false;
-  status(live ? "Aufnahme läuft … der Text erscheint gleich." : "Aufnahme läuft … nach Stopp wird die Sprache erkannt.");
+  status(isAuto() ? "Aufnahme läuft … die Sprache wird mitgehört." : "Aufnahme läuft … der Text erscheint gleich.");
+}
+
+async function maybeDetectLive() {
+  if (!autoRec || autoRec.busy || !lidReady) return;
+  const n = recChunks.reduce((a, c) => a + c.length, 0);
+  if (n < (autoRec.checked + 2) * 16000) return;
+  autoRec.busy = true;
+  autoRec.checked = Math.floor(n / 16000);
+  try {
+    const pcm = concatPcm(recChunks);
+    const r = await detect(pcm);
+    showLid(r.top);
+    const hit = mapDetected(r.lang);
+    if (hit && r.p >= 0.5 && hit[0] !== autoRec.lang && recording) {
+      await getModel(hit[2], hit[3], hit[1]);
+      if (!recording || !autoRec) return;
+      autoRec.lang = hit[0];
+      autoRec.file = hit[2];
+      const chunks = recChunks.map(c => c.slice());
+      await new Promise((resolve, reject) => {
+        const on = ev => {
+          if (ev.data.type === "events" && ev.data.reset) {
+            worker.removeEventListener("message", on);
+            applyEvents(ev.data.ev, true);
+            resolve();
+          } else if (ev.data.type === "error") {
+            worker.removeEventListener("message", on);
+            reject(new Error(ev.data.text));
+          }
+        };
+        worker.addEventListener("message", on);
+        worker.postMessage({ type: "replay", file: hit[2], lang: hit[0], chunks, beam: beam(), words: hotwords(), lowCpu: lowCpu() });
+      });
+      status(`Aufnahme läuft … erkannt: ${hit[1]}`);
+    }
+  } catch (err) {
+    console.warn(err);
+  } finally {
+    if (autoRec) autoRec.busy = false;
+  }
 }
 
 async function stopMic(andTranscribe) {
@@ -461,11 +511,10 @@ async function stopMic(andTranscribe) {
       status("Die Aufnahme war zu kurz.");
       return;
     }
-    const wasLive = live;
-    if (wasLive) {
+    if (live) {
       await new Promise((resolve, reject) => {
         const on = ev => {
-          if (ev.data.type === "events") applyEvents(ev.data.ev);
+          if (ev.data.type === "events") applyEvents(ev.data.ev, ev.data.reset);
           else if (ev.data.type === "stopped") { worker.removeEventListener("message", on); resolve(); }
           else if (ev.data.type === "error") { worker.removeEventListener("message", on); reject(new Error(ev.data.text)); }
         };
@@ -474,18 +523,20 @@ async function stopMic(andTranscribe) {
       });
       live = false;
     }
-    // Nach der Aufnahme noch einmal mit dem genaueren Datei-Durchlauf, wie die Bibliothek es vorsieht.
-    const info = wasLive || !isAuto() ? withPack(langInfo()) : await resolveLang(pcm);
+    // Nach der Aufnahme noch einmal mit dem genaueren Datei-Durchlauf.
+    const info = isAuto() ? await resolveLang(pcm) : withPack(langInfo());
+    autoRec = null;
     if (audioUrl) URL.revokeObjectURL(audioUrl);
     audioUrl = URL.createObjectURL(wavBlob(recChunks));
     $("player").src = audioUrl;
     $("player").hidden = false;
     $("savewav").disabled = false;
     await transcribePcm(pcm, info);
-    status(currentText().trim() ? "Fertig. Du kannst den Text kopieren oder speichern." : "Es wurde keine Sprache erkannt.");
+    status(currentText().trim() ? "Fertig. Du kannst den Text kopieren oder speichern." : emptyHint);
   } catch (err) {
     live = false;
-    status("Aufnahme fehlgeschlagen: " + err.message);
+    autoRec = null;
+    status("Aufnahme fehlgeschlagen. " + userFacing(err));
   } finally {
     showProgress(false);
     setBusy(false);
@@ -518,9 +569,9 @@ async function boot() {
       setBusy(false);
       status("Bereit. Deutsch ist vorausgewählt.");
     } else if (ev.data.type === "events") {
-      applyEvents(ev.data.ev);
+      applyEvents(ev.data.ev, ev.data.reset);
     } else if (ev.data.type === "error") {
-      status("Fehler: " + ev.data.text);
+      status("Fehler bei der Erkennung.");
     }
   };
   const wasm = bootPack.wasm.slice(0), vad = bootPack.vad.slice(0);
@@ -539,7 +590,7 @@ $("mic").onclick = async () => {
   starting = true;
   $("mic").disabled = true;
   try { await startMic(); }
-  catch (err) { status("Mikrofon: " + err.message + " — bitte den Zugriff erlauben."); setBusy(false); }
+  catch (err) { status("Mikrofon nicht verfügbar. Bitte den Zugriff erlauben."); setBusy(false); }
   finally { starting = false; }
 };
 $("file").onchange = () => {
@@ -557,7 +608,16 @@ $("copy").onclick = async () => {
 };
 $("txt").onclick = () => download("diktat.txt", currentText() + "\n", "text/plain");
 $("srt").onclick = () => download("diktat.srt", toSrt(words.length ? words : [...liveOpen, ...liveTail]), "text/plain");
-$("clear").onclick = () => { words = []; liveOpen = []; liveTail = []; render(); status("Text geleert."); };
+$("clear").onclick = () => {
+  words = []; liveOpen = []; liveTail = [];
+  render();
+  $("player").pause();
+  $("player").removeAttribute("src");
+  $("player").hidden = true;
+  if (audioUrl) URL.revokeObjectURL(audioUrl);
+  audioUrl = null;
+  status("Text geleert.");
+};
 $("out").onclick = ev => {
   const w = ev.target.closest(".w");
   if (!w || !audioUrl) return;
@@ -579,7 +639,7 @@ $("savewav").onclick = () => {
   if (!recChunks.length) return;
   download("diktat-aufnahme.wav", wavBlob(recChunks), "audio/wav");
 };
-$("threads").onchange = () => boot().catch(err => status("Start fehlgeschlagen: " + err.message));
+$("threads").onchange = () => boot().catch(err => status("Start fehlgeschlagen. " + userFacing(err)));
 document.addEventListener("dragover", ev => ev.preventDefault());
 document.addEventListener("drop", ev => {
   ev.preventDefault();
@@ -603,5 +663,5 @@ if ("serviceWorker" in navigator) {
   }).catch(err => console.warn("sw.js", err));
 }
 
-boot().catch(err => status("Start fehlgeschlagen: " + err.message));
+boot().catch(err => status("Start fehlgeschlagen. " + userFacing(err)));
 render();

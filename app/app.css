@@ -77,10 +77,10 @@ button:disabled, select:disabled, .filebtn.disabled { opacity: 0.5; cursor: defa
 .filebtn input { display: none; }
 .status { min-height: 1.4em; margin: 12px 0 0; font-size: 15px; }
 .progress-wrap { display: grid; gap: 6px; margin-top: 10px; font-size: 14px; color: var(--muted); }
-.progress-wrap[hidden], audio[hidden], .timer[hidden] { display: none !important; }
+.progress-wrap[hidden], video[hidden], .timer[hidden] { display: none !important; }
 progress { width: 100%; height: 10px; }
 .timer { font-variant-numeric: tabular-nums; font-size: 28px; margin: 10px 0 0; text-align: center; }
-audio { width: 100%; margin-top: 12px; }
+video { width: 100%; margin-top: 12px; max-height: 280px; background: #000; border-radius: 10px; }
 .out-head { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; margin-bottom: 10px; }
 .out-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .out-actions button { min-height: 40px; padding: 6px 12px; font-size: 15px; }

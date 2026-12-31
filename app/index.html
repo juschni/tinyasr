@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f4d3a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Diktat">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="description" content="Sprache lokal auf dem Gerät in Text umwandeln. Audio bleibt auf dem Handy.">
+  <meta property="og:title" content="Diktat">
+  <meta property="og:image" content="og.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <title>Diktat – Sprache zu Text</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">Lokal auf diesem Gerät</p>
+      <h1>Diktat</h1>
+      <p class="lead">Aufnehmen oder Datei wählen. Der Text entsteht hier im Browser — nichts wird hochgeladen.</p>
+    </header>
+
+    <section class="card">
+      <label class="field">
+        <span>Sprache</span>
+        <select id="lang"></select>
+      </label>
+      <p class="hint">Deutsch ist vorausgewählt. „Automatisch erkennen“ wertet die Aufnahme aus und wählt die Sprache.</p>
+
+      <div class="actions">
+        <button type="button" id="mic" class="primary" disabled>Aufnahme starten</button>
+        <label class="filebtn" id="filebtn">
+          Datei wählen
+          <input type="file" id="file" accept="audio/*,video/*,.wav,.mp3,.m4a,.ogg,.webm,.mp4,.mov,.aac,.flac">
+        </label>
+      </div>
+
+      <div id="progressWrap" class="progress-wrap" hidden>
+        <progress id="progress" max="1" value="0"></progress>
+        <span id="progressLabel"></span>
+      </div>
+      <p id="status" class="status">App wird geladen …</p>
+      <p id="timer" class="timer" hidden>0:00</p>
+      <audio id="player" controls hidden></audio>
+      <video id="videoPlayer" controls hidden playsinline></video>
+
+      <details class="advanced">
+        <summary>Erweitert</summary>
+        <label class="field">
+          <span>Genauigkeit</span>
+          <select id="beam">
+            <option value="4" selected>Genau (Standard)</option>
+            <option value="1">Schnell</option>
+          </select>
+        </label>
+        <p class="hint">„Genau“ ist die normale Erkennung. „Schnell“ ist etwas ungenauer, dafür flotter.</p>
+        <label class="field">
+          <span>Eigene Wörter</span>
+          <input type="text" id="words" maxlength="200" placeholder="z. B. Namen, Orte, Fachbegriffe">
+        </label>
+        <p class="hint">Seltene Wörter, getrennt durch Komma. Die Erkennung bevorzugt sie dann eher.</p>
+        <label class="field">
+          <span>Rechenkerne</span>
+          <select id="threads">
+            <option value="auto" selected>Automatisch (Standard)</option>
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="4">4</option>
+          </select>
+        </label>
+        <p class="hint">Mehr Rechenkerne können schneller sein. Automatisch nimmt bis zu 4, wenn der Browser das erlaubt.</p>
+        <label class="check">
+          <input type="checkbox" id="lowcpu">
+          <span>Sparmodus fürs Handy</span>
+        </label>
+        <p class="hint">Weniger Rechenarbeit während der Aufnahme. Der fertige Text bleibt gleich genau.</p>
+        <label class="check">
+          <input type="checkbox" id="enfa">
+          <span>Älteres Englisch/Persisch-Modell</span>
+        </label>
+        <p class="hint">Nur für Englisch oder Persisch. Standard bleibt das neuere Modell.</p>
+        <button type="button" id="savewav" disabled>Aufnahme speichern</button>
+        <p class="hint">Speichert die letzte Mikrofonaufnahme als WAV-Datei.</p>
+        <p id="lidprobs" class="hint" hidden></p>
+      </details>
+    </section>
+
+    <section class="card">
+      <div class="out-head">
+        <h2>Text</h2>
+        <div class="out-actions">
+          <button type="button" id="copy" disabled>Kopieren</button>
+          <button type="button" id="txt" disabled>Textdatei</button>
+          <button type="button" id="srt" disabled>Untertitel</button>
+          <button type="button" id="clear" disabled>Leeren</button>
+        </div>
+      </div>
+      <p class="hint">Satzzeichen und Großschreibung entstehen automatisch. Ein Wort antippen spielt die Stelle ab. „Untertitel“ speichert die Zeiten.</p>
+      <div id="out" class="out" tabindex="0">
+        <span class="empty">Hier erscheint der erkannte Text.</span>
+      </div>
+    </section>
+
+    <section class="help card">
+      <h2>So geht’s</h2>
+      <ol>
+        <li>Beim ersten Mal lädt die App das Sprachmodell. Der Fortschritt erscheint bei den Knöpfen.</li>
+        <li><strong>Aufnahme starten</strong>, sprechen, <strong>Stopp</strong>. Bei fest gewählter Sprache erscheint der Text schon während des Sprechens. Bei „Automatisch erkennen“ kann er erst erscheinen, wenn die Sprache klar ist, oder nach dem Stopp.</li>
+        <li>Oder <strong>Datei wählen</strong>. Danach kopieren oder als Textdatei bzw. Untertitel speichern.</li>
+        <li>Installieren: Browser-Menü „Zum Home-Bildschirm“ bzw. „App installieren“. Nach dem ersten Laden mit Netz geht Diktat auch ohne Netz.</li>
+      </ol>
+      <p class="note">Auf dem iPhone braucht das Mikrofon HTTPS. Nach dem ersten Besuch die Seite einmal neu öffnen, falls die Installation hakt.</p>
+    </section>
+  </main>
+  <script src="langs.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

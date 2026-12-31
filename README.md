@@ -2,6 +2,54 @@
 
 **tinyasr** is a lightweight speech recognition library and collection of quantized INT4 Zipformer models bringing competitive, multilingual ASR accuracy at a tiny download size (~30–38 MiB per model) for 75 languages to every device — mobile, desktop, and browser (WebAssembly).
 
+## Für den Alltag: Diktat (Deutsch)
+
+Diese Anleitung ist für die fertige Spracherkennung gedacht. Audio bleibt auf dem Gerät; es wird nichts hochgeladen.
+
+### Web-App auf dem Handy oder im Browser
+
+1. Die Seite `app/` im Browser öffnen (am Handy am besten in Chrome oder Safari).
+2. Beim ersten Besuch lädt die App das Sprachmodell. Der Fortschritt erscheint bei den Knöpfen.
+3. **Aufnahme starten**, sprechen, **Stopp**. Während der Aufnahme erscheint schon Text. Oder **Datei wählen**.
+4. Der Text erscheint darunter. **Kopieren**, **Textdatei** oder **Untertitel**. Ein Wort antippen spielt die Stelle ab.
+5. Sprache oben umstellen, falls die Aufnahme nicht Deutsch ist. „Automatisch erkennen“ wählt die Sprache selbst. Jede Sprache lädt ihr eigenes Modell, einmalig.
+6. Unter **Erweitert**: Genau/Schnell, eigene Wörter, Rechenkerne, Sparmodus, das ältere Englisch/Persisch-Modell und das Speichern der Aufnahme. Für den Alltag nichts davon nötig.
+7. Installieren: im Browser-Menü „Zum Home-Bildschirm hinzufügen“ bzw. „App installieren“. Nach dem ersten Laden mit Netz geht Diktat auch ohne Netz.
+
+Lokal starten (am Rechner):
+
+```bash
+python3 app/serve.py 8080
+# dann http://127.0.0.1:8080/ öffnen
+```
+
+Hinweise: Das Mikrofon braucht HTTPS oder localhost. Auf dem iPhone Safari die Seite nach dem ersten Laden einmal neu öffnen, falls die Installation nicht angeboten wird. Die Erkennung läuft vollständig im Browser (WebAssembly).
+
+### Kommandozeile am Rechner
+
+Voraussetzung: [ffmpeg](https://ffmpeg.org/) und ein aktuelles Rust (1.85 oder neuer; getestet mit 1.101). Die Modelle liegen im Ordner `models/`.
+
+```bash
+cargo build --release --manifest-path cli/Cargo.toml
+./cli/target/release/transcribe aufnahme.m4a -l de
+./cli/target/release/transcribe video.mp4 -l de --json
+```
+
+- `-l de` wählt die Sprache (Standard ist Deutsch). `-l auto` erkennt die Sprache.
+- `--json` gibt Text und Wortzeiten aus.
+- `--srt` schreibt Untertitel.
+- `--beam 4` ist genau (Standard), `--beam 1` ist schneller.
+- `--words "Name, Ort"` bevorzugt eigene Wörter.
+- `--threads n` setzt die Rechenkerne. `0` oder weglassen heißt automatisch.
+- `--json` und `--srt` nicht zusammen verwenden.
+- `--probs` ohne `-l auto` gibt nur einen Hinweis.
+- `--probs` zeigt bei `-l auto` die wahrscheinlichsten Sprachen.
+- `--pack en-fa` nutzt das ältere Englisch/Persisch-Modell.
+- `--list-langs` zeigt die Sprachcodes.
+- `--models ordner` falls die Modelle nicht unter `models/` liegen.
+
+Die Bibliothek selbst bleibt unverändert; die Kommandozeile liegt extra unter `cli/`.
+
 **Live Web Demo**: https://dkaraush.github.io/tinyasr/web/
 
 **HuggingFace**: https://huggingface.co/TelegramMessenger/TinyASR

@@ -66,6 +66,29 @@
           <input type="text" id="words" maxlength="200" placeholder="z. B. Namen, Orte, Fachbegriffe">
         </label>
         <p class="hint">Seltene Wörter, getrennt durch Komma. Die Erkennung bevorzugt sie dann eher.</p>
+        <label class="field">
+          <span>Threads</span>
+          <select id="threads">
+            <option value="auto" selected>Automatisch (Standard)</option>
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="4">4</option>
+          </select>
+        </label>
+        <p class="hint">Mehr Threads können schneller sein. Automatisch nimmt bis zu 4, wenn der Browser das erlaubt.</p>
+        <label class="check">
+          <input type="checkbox" id="lowcpu">
+          <span>Sparmodus fürs Handy</span>
+        </label>
+        <p class="hint">Weniger Rechenarbeit während der Aufnahme. Der fertige Text bleibt gleich genau.</p>
+        <label class="check">
+          <input type="checkbox" id="enfa">
+          <span>Älteres Englisch/Persisch-Modell</span>
+        </label>
+        <p class="hint">Nur für Englisch oder Persisch. Standard bleibt das neuere Modell.</p>
+        <button type="button" id="savewav" disabled>Aufnahme speichern</button>
+        <p class="hint">Speichert die letzte Mikrofonaufnahme als WAV-Datei.</p>
+        <p id="lidprobs" class="hint" hidden></p>
       </details>
     </section>
 
@@ -79,7 +102,7 @@
           <button type="button" id="clear" disabled>Leeren</button>
         </div>
       </div>
-      <p class="hint">Satzzeichen und Großschreibung setzt die Erkennung selbst. „.srt“ speichert Untertitel mit Zeiten.</p>
+      <p class="hint">Satzzeichen und Großschreibung setzt die Erkennung selbst. Ein Wort antippen spielt die Stelle ab. „.srt“ speichert Untertitel mit Zeiten.</p>
       <div id="out" class="out" tabindex="0">
         <span class="empty">Hier erscheint der erkannte Text.</span>
       </div>

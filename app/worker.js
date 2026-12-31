@@ -161,8 +161,29 @@ function detectLang(pcm, candidates) {
   x.tinylid_dealloc(langBuf, 32);
   x.tinylid_dealloc(pBuf, 4);
   free(cand);
-  if (rc !== 1 || !lang) return null;
-  return { lang, p };
+  const top = lidTop(pcm, candidates);
+  if (rc !== 1 || !lang) return { lang: null, p: 0, top };
+  return { lang, p, top };
+}
+
+function lidTop(pcm, candidates) {
+  if (!lid) return [];
+  const nLang = x.tinylid_num_languages(lid);
+  const n = Math.min(pcm.length, 30 * 16000);
+  const audio = x.tinylid_alloc(n * 4);
+  const probsP = x.tinylid_alloc(nLang * 4);
+  const outP = x.tinylid_alloc(nLang * 4);
+  new Float32Array(MEM.buffer, audio, n).set(pcm.subarray(0, n));
+  const predict = H ? x.tinylid_predict_parallel : x.tinylid_predict;
+  const rc = predict(lid, audio, n, 16000, 0, probsP);
+  const cand = cstr(candidates);
+  if (rc === 0) x.tinylid_restrict(lid, probsP, cand[0], outP);
+  const probs = rc === 0 ? Array.from(new Float32Array(MEM.buffer, outP, nLang)) : [];
+  x.tinylid_dealloc(audio, n * 4);
+  x.tinylid_dealloc(probsP, nLang * 4);
+  x.tinylid_dealloc(outP, nLang * 4);
+  free(cand);
+  return probs.map((p, i) => ({ lang: lidLangs[i], p })).sort((a, b) => b.p - a.p).slice(0, 5);
 }
 
 onmessage = async ev => {
@@ -178,13 +199,13 @@ onmessage = async ev => {
       load(m.file, m.buf);
       postMessage({ type: "loaded", file: m.file });
     } else if (m.type === "detect") {
-      postMessage({ type: "detected", ...(detectLang(m.x, m.candidates) || { lang: null, p: 0 }) });
+      postMessage({ type: "detected", ...(detectLang(m.x, m.candidates) || { lang: null, p: 0, top: [] }) });
     } else if (m.type === "start") {
       stopSession();
       M = models[m.file];
       const l = cstr(m.lang), err = x.tinyasr_alloc(512);
       mem()[err] = 0;
-      S = x.tinyasr_session_new(M, l[0], x.tinyasr_clock(), m.beam || 4, 0, err, 512);
+      S = x.tinyasr_session_new(M, l[0], x.tinyasr_clock(), m.beam || 4, m.lowCpu ? 1 : 0, err, 512);
       const e = str(err);
       free(l); x.tinyasr_dealloc(err, 512);
       if (!S) throw new Error(e || "Live-Erkennung konnte nicht starten");

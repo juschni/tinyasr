@@ -134,6 +134,9 @@ Verwendung: transcribe <datei> [-l de] [--json] [--srt] [--beam 4] [--words \"..
   --srt                Untertitel im SRT-Format
   --beam <n>           4 = genau (Standard), 1 = schnell
   --words <liste>      eigene Wörter, durch Komma getrennt
+  --threads <n>        Threads, Standard: automatisch bis 4
+  --probs              bei -l auto die Top-Sprachen mit Prozent zeigen
+  --pack en-fa         älteres Englisch/Persisch-Modell verwenden
   --list-langs         verfügbare Sprachcodes anzeigen
   --models <ordner>    Ordner mit den .tzf.gz-Modellen
   -h, --help           diese Hilfe
@@ -151,6 +154,9 @@ struct Args {
     beam: usize,
     words: String,
     list_langs: bool,
+    threads: Option<usize>,
+    probs: bool,
+    pack: Option<String>,
     models: Option<PathBuf>,
 }
 
@@ -162,6 +168,9 @@ fn parse_args() -> Args {
     let mut beam = tinyasr::DEFAULT_BEAM;
     let mut words = String::new();
     let mut list_langs = false;
+    let mut threads = None;
+    let mut probs = false;
+    let mut pack = None;
     let mut models = None;
     let mut it = env::args().skip(1);
     while let Some(a) = it.next() {
@@ -170,6 +179,13 @@ fn parse_args() -> Args {
             "--json" => json = true,
             "--srt" => srt = true,
             "--list-langs" => list_langs = true,
+            "--probs" => probs = true,
+            "--threads" => {
+                threads = Some(it.next().unwrap_or_else(|| usage(2)).parse().unwrap_or_else(|_| usage(2)));
+            }
+            "--pack" => {
+                pack = Some(it.next().unwrap_or_else(|| usage(2)));
+            }
             "-l" | "--lang" => {
                 lang = it.next().unwrap_or_else(|| usage(2));
             }
@@ -202,15 +218,25 @@ fn parse_args() -> Args {
     if !list_langs && file.is_none() {
         usage(2);
     }
-    Args { file, lang, json, srt, beam, words, list_langs, models }
+    Args { file, lang, json, srt, beam, words, list_langs, threads, probs, pack, models }
 }
 
 fn norm_lang(lang: &str) -> String {
     lang.trim().replace('_', "-").to_ascii_lowercase()
 }
 
+fn canonical_lang(lang: &str) -> String {
+    match norm_lang(lang).as_str() {
+        "nb" | "no" => "no-bokmål".into(),
+        "nn" => "no-nynorsk".into(),
+        "kmr" | "ku" => "ku-kurmanji".into(),
+        "ckb" => "ku-sorani".into(),
+        other => other.to_string(),
+    }
+}
+
 fn model_for(lang: &str) -> Option<&'static str> {
-    let n = norm_lang(lang);
+    let n = canonical_lang(lang);
     LANG_MODEL.iter().find(|(c, _)| *c == n).map(|(_, f)| *f).or_else(|| {
         let base = n.split('-').next().unwrap_or(&n);
         LANG_MODEL.iter().find(|(c, _)| *c == base).map(|(_, f)| *f)
@@ -388,13 +414,20 @@ fn transcribe(models: &Models, lang: &str, pcm: &[f32], beam: usize, hotwords: &
     Ok(words)
 }
 
-fn detect_lang(dir: &Path, pcm: &[f32], threads: usize) -> Result<String, String> {
+fn detect_lang(dir: &Path, pcm: &[f32], threads: usize, show_probs: bool) -> Result<String, String> {
     let lid_bytes = read_maybe_gz(dir, "tinylid.bin")?;
     let vad = read_maybe_gz(dir, "silero_vad.onnx")?;
     let mut lid = LidModel::from_bytes(&lid_bytes).map_err(|e| e.to_string())?;
     lid.set_vad(&vad).map_err(|e| e.to_string())?;
     lid.set_threads(threads);
     let candidates: Vec<&str> = LANG_MODEL.iter().map(|(c, _)| *c).collect();
+    if show_probs {
+        let speech = lid.speech(pcm).unwrap_or_else(|| pcm.to_vec());
+        let probs = lid.predict(&speech, tinyasr::lid::Mode::Fast);
+        let top = lid.top(&probs, 5);
+        let line = top.iter().map(|(l, p)| format!("{l} {:.0}%", p * 100.0)).collect::<Vec<_>>().join(" · ");
+        eprintln!("Sprachen: {line}");
+    }
     match lid.detect(pcm, &candidates) {
         Some((lang, p)) if p >= 0.35 => {
             eprintln!("Erkannte Sprache: {lang} ({:.0}%)", p * 100.0);
@@ -429,18 +462,30 @@ fn run() -> Result<(), String> {
     }
     let file = args.file.as_ref().unwrap();
     let dir = find_models_dir(args.models.as_deref())?;
-    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).min(4);
+    let threads = args.threads.unwrap_or_else(|| {
+        std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).min(4)
+    }).max(1);
 
     eprintln!("Lese {} …", file.display());
     let pcm = decode_audio(file)?;
 
     let mut lang_key = norm_lang(&args.lang);
     if lang_key == "auto" {
-        lang_key = norm_lang(&detect_lang(&dir, &pcm, threads)?);
+        lang_key = canonical_lang(&detect_lang(&dir, &pcm, threads, args.probs)?);
+    } else {
+        lang_key = canonical_lang(&lang_key);
     }
-    let model_file = model_for(&lang_key).ok_or_else(|| {
+    let mut model_file = model_for(&lang_key).ok_or_else(|| {
         format!("Unbekannte Sprache '{}'. Beispiele: de, en, fr, es, auto.", args.lang)
     })?;
+    if args.pack.as_deref() == Some("en-fa") {
+        if lang_key != "en" && lang_key != "fa" {
+            return Err("--pack en-fa gilt nur für Englisch oder Persisch.".into());
+        }
+        model_file = "en-fa.tzf";
+    } else if let Some(p) = args.pack.as_deref() {
+        return Err(format!("Unbekanntes Paket '{p}'. Erlaubt: en-fa."));
+    }
 
     eprintln!("Lade Modell für {} …", lang_key);
     let asr = read_maybe_gz(&dir, model_file)?;
@@ -458,7 +503,7 @@ fn run() -> Result<(), String> {
     let lang = langs
         .iter()
         .copied()
-        .find(|c| norm_lang(c) == lang_key)
+        .find(|c| canonical_lang(c) == lang_key || norm_lang(c) == lang_key)
         .or_else(|| {
             langs.iter().copied().find(|c| {
                 norm_lang(c).split('-').next() == lang_key.split('-').next()

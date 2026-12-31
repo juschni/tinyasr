@@ -59,6 +59,12 @@ select, input[type="text"] { width: 100%; }
 .hint { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
 .advanced { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
 .advanced summary { cursor: pointer; font-weight: 650; }
+.check { display: flex; gap: 10px; align-items: center; margin-top: 12px; }
+.check input { width: 20px; height: 20px; }
+#savewav { width: 100%; margin-top: 12px; }
+.w { cursor: pointer; border-radius: 3px; }
+.w.now { background: #fff1b8; }
+@media (prefers-color-scheme: dark) { .w.now { background: #4a4220; } }
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
 button, .filebtn { cursor: pointer; text-align: center; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 650; }

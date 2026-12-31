@@ -13,7 +13,7 @@ Diese Anleitung ist für die fertige Spracherkennung gedacht. Audio bleibt auf d
 3. **Aufnahme starten**, sprechen, **Stopp**. Während der Aufnahme erscheint schon Text. Oder **Datei wählen**.
 4. Der Text erscheint darunter. **Kopieren**, **.txt** oder **.srt** (Untertitel mit Zeiten).
 5. Sprache oben umstellen, falls die Aufnahme nicht Deutsch ist. „Automatisch erkennen“ wählt die Sprache selbst. Jede Sprache lädt ihr eigenes Modell, einmalig.
-6. Unter **Erweitert**: Genau/Schnell und eigene Wörter (Namen, Fachbegriffe). Für den Alltag nichts davon nötig.
+6. Unter **Erweitert**: Genau/Schnell, eigene Wörter, Threads, Sparmodus, das ältere Englisch/Persisch-Modell und das Speichern der Aufnahme. Ein Wort im Text antippen spielt die Stelle ab. Für den Alltag nichts davon nötig.
 7. Installieren: im Browser-Menü „Zum Home-Bildschirm hinzufügen“ bzw. „App installieren“. Danach startet Diktat wie eine App und funktioniert ohne Netz, sobald das Modell einmal geladen wurde.
 
 Lokal starten (am Rechner):
@@ -40,6 +40,9 @@ cargo build --release --manifest-path cli/Cargo.toml
 - `--srt` schreibt Untertitel.
 - `--beam 4` ist genau (Standard), `--beam 1` ist schneller.
 - `--words "Name, Ort"` bevorzugt eigene Wörter.
+- `--threads n` setzt die Threads, sonst automatisch.
+- `--probs` zeigt bei `-l auto` die wahrscheinlichsten Sprachen.
+- `--pack en-fa` nutzt das ältere Englisch/Persisch-Modell.
 - `--list-langs` zeigt die Sprachcodes.
 - `--models ordner` falls die Modelle nicht unter `models/` liegen.
 

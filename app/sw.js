@@ -1,4 +1,4 @@
-const CACHE = "diktat-v2";
+const CACHE = "diktat-v3";
 const SHELL = [
   "./",
   "./index.html",
@@ -47,7 +47,10 @@ self.addEventListener("fetch", ev => {
   if (req.cache === "only-if-cached" && req.mode !== "same-origin") return;
   ev.respondWith((async () => {
     const cache = await caches.open(CACHE);
+    const url = new URL(req.url);
+    const model = url.pathname.includes("/models/") || url.pathname.includes("/__cursor/assets/models/");
     const cached = await cache.match(req, { ignoreSearch: true });
+    if (model && cached) return withIsolation(cached);
     try {
       const fresh = await fetch(req);
       if (fresh && fresh.ok) cache.put(req, fresh.clone());

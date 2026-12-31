@@ -6,9 +6,20 @@ const isAuto = () => $("lang").value === "auto";
 const langInfo = code => LANGS.find(l => l[0] === (code || $("lang").value)) || LANGS[0];
 const beam = () => +$("beam").value || 4;
 const hotwords = () => $("words").value.trim();
+const lowCpu = () => $("lowcpu").checked;
+const useEnFa = () => $("enfa").checked;
+function threadCount() {
+  const auto = self.crossOriginIsolated && typeof SharedArrayBuffer === "function"
+    ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
+  const v = $("threads").value;
+  if (v === "auto") return auto;
+  const n = +v || 1;
+  return self.crossOriginIsolated && typeof SharedArrayBuffer === "function" ? n : 1;
+}
 
 let worker, ready = false, lidReady = false, recording = null, recChunks = [], recStarted = 0, timerId = 0;
-let words = [], liveOpen = [], liveTail = [], busy = false, live = false;
+let words = [], liveOpen = [], liveTail = [], busy = false, live = false, starting = false;
+let audioUrl = null, bootPack = null;
 const loaded = {}, loading = {};
 
 function fillLangs() {
@@ -25,6 +36,9 @@ function setBusy(b) {
   $("filebtn").classList.toggle("disabled", b || !!recording);
   $("beam").disabled = b || !!recording;
   $("words").disabled = b || !!recording;
+  $("threads").disabled = b || !!recording;
+  $("lowcpu").disabled = b || !!recording;
+  $("enfa").disabled = b || !!recording;
 }
 
 function showProgress(on, value, label) {
@@ -53,9 +67,26 @@ function currentText() {
   return base + (extra.startsWith("\n") ? extra : " " + extra);
 }
 
+function esc(s) {
+  return String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+}
+
+function renderWords(ws) {
+  return ws.map((w, i) => {
+    if (w.text === "\n" || w.text === "\n\n") return w.text;
+    const gap = i && !w.join ? " " : "";
+    if (audioUrl && Number.isFinite(w.start)) {
+      return `${gap}<span class="w" data-t="${w.start}">${esc(w.text)}</span>`;
+    }
+    return gap + esc(w.text);
+  }).join("");
+}
+
 function render() {
+  const liveWs = [...liveOpen, ...liveTail];
   const text = currentText();
   if (!text) $("out").innerHTML = '<span class="empty">Hier erscheint der erkannte Text.</span>';
+  else if (words.length || liveWs.length) $("out").innerHTML = renderWords(words) + (liveWs.length ? ((words.length && !liveWs[0].join ? " " : "") + renderWords(liveWs)) : "");
   else $("out").textContent = text;
   const has = !!text.trim();
   $("copy").disabled = $("txt").disabled = $("srt").disabled = $("clear").disabled = !has;
@@ -89,9 +120,10 @@ function toSrt(ws) {
   return cues.map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.end)}\n${c.text}\n`).join("\n");
 }
 
-function download(name, text, type) {
+function download(name, data, type) {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([text], { type }));
+  const blob = data instanceof Blob ? data : new Blob([data], { type });
+  a.href = URL.createObjectURL(blob);
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -127,9 +159,6 @@ async function getBytes(name) {
   const r = await fetchModelFile(name);
   return gunzip(await r.arrayBuffer());
 }
-
-const threads = self.crossOriginIsolated && typeof SharedArrayBuffer === "function"
-  ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
 
 async function pickWasm(name) {
   try {
@@ -194,6 +223,17 @@ async function decodeTo16k(buf) {
   return (await off.startRendering()).getChannelData(0).slice();
 }
 
+function wavBlob(chunks) {
+  const n = chunks.reduce((a, c) => a + c.length, 0), b = new DataView(new ArrayBuffer(44 + 2 * n));
+  const str = (o, t) => [...t].forEach((ch, i) => b.setUint8(o + i, ch.charCodeAt(0)));
+  str(0, "RIFF"); b.setUint32(4, 36 + 2 * n, true); str(8, "WAVEfmt "); b.setUint32(16, 16, true);
+  b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, 16000, true); b.setUint32(28, 32000, true);
+  b.setUint16(32, 2, true); b.setUint16(34, 16, true); str(36, "data"); b.setUint32(40, 2 * n, true);
+  let o = 44;
+  for (const c of chunks) for (const v of c) { b.setInt16(o, Math.max(-1, Math.min(1, v)) * 32767, true); o += 2; }
+  return new Blob([b], { type: "audio/wav" });
+}
+
 function concatPcm(chunks) {
   const n = chunks.reduce((a, c) => a + c.length, 0);
   const x = new Float32Array(n);
@@ -241,26 +281,46 @@ function detect(pcm) {
 function mapDetected(code) {
   if (!code) return null;
   const exact = LANGS.find(l => l[0] === code);
-  if (exact) return exact;
+  if (exact) return withPack(exact);
   const base = code.split("-")[0];
-  return LANGS.find(l => l[0] === base || l[0].split("-")[0] === base) || null;
+  const hit = LANGS.find(l => l[0] === base || l[0].split("-")[0] === base) || null;
+  return hit ? withPack(hit) : null;
+}
+
+function withPack(info) {
+  const [code, name, file, mb] = info;
+  if (useEnFa() && (code === "en" || code === "fa")) return [code, name, "en-fa.tzf", 30.1];
+  return [code, name, file, mb];
+}
+
+function showLid(top) {
+  const el = $("lidprobs");
+  if (!top || !top.length) { el.hidden = true; el.textContent = ""; return; }
+  el.hidden = false;
+  el.textContent = "Erkannte Sprachen: " + top.map(t => `${nameOf(t.lang)} ${Math.round(t.p * 100)} %`).join(" · ");
+}
+
+function nameOf(code) {
+  const hit = LANGS.find(l => l[0] === code || l[0].split("-")[0] === code);
+  return hit ? hit[1] : code;
 }
 
 async function resolveLang(pcm) {
-  if (!isAuto()) return langInfo();
+  if (!isAuto()) return withPack(langInfo());
   if (!lidReady) {
     status("Automatische Erkennung ist nicht bereit. Es wird Deutsch verwendet.");
-    return langInfo("de");
+    return withPack(langInfo("de"));
   }
   status("Sprache wird erkannt …");
   const r = await detect(pcm);
+  showLid(r.top);
   const hit = mapDetected(r.lang);
   if (hit && r.p >= 0.35) {
     status(`Erkannte Sprache: ${hit[1]}`);
     return hit;
   }
   status("Sprache unsicher. Es wird Deutsch verwendet.");
-  return langInfo("de");
+  return withPack(langInfo("de"));
 }
 
 async function transcribePcm(x, info) {
@@ -301,8 +361,11 @@ async function transcribeFile(file) {
   try {
     status(`Datei wird gelesen: ${file.name}`);
     const pcm = await decodeTo16k(await file.arrayBuffer());
-    $("player").src = URL.createObjectURL(file);
+    if (audioUrl) URL.revokeObjectURL(audioUrl);
+    audioUrl = URL.createObjectURL(file);
+    $("player").src = audioUrl;
     $("player").hidden = false;
+    $("savewav").disabled = true;
     const info = await resolveLang(pcm);
     await transcribePcm(pcm, info);
     status(words.length ? "Fertig. Du kannst den Text kopieren oder speichern." : "Es wurde keine Sprache erkannt.");
@@ -352,7 +415,7 @@ async function startMic() {
   render();
   live = !isAuto();
   if (live) {
-    const info = langInfo();
+    const info = withPack(langInfo());
     await getModel(info[2], info[3], info[1]);
     await new Promise((resolve, reject) => {
       const on = ev => {
@@ -360,7 +423,7 @@ async function startMic() {
         else if (ev.data.type === "error") { worker.removeEventListener("message", on); reject(new Error(ev.data.text)); }
       };
       worker.addEventListener("message", on);
-      worker.postMessage({ type: "start", file: info[2], lang: info[0], beam: beam(), words: hotwords() });
+      worker.postMessage({ type: "start", file: withPack(info)[2], lang: info[0], beam: beam(), words: hotwords(), lowCpu: lowCpu() });
     });
   }
   const rec = await openMic(x => {
@@ -412,7 +475,12 @@ async function stopMic(andTranscribe) {
       live = false;
     }
     // Nach der Aufnahme noch einmal mit dem genaueren Datei-Durchlauf, wie die Bibliothek es vorsieht.
-    const info = wasLive || !isAuto() ? langInfo() : await resolveLang(pcm);
+    const info = wasLive || !isAuto() ? withPack(langInfo()) : await resolveLang(pcm);
+    if (audioUrl) URL.revokeObjectURL(audioUrl);
+    audioUrl = URL.createObjectURL(wavBlob(recChunks));
+    $("player").src = audioUrl;
+    $("player").hidden = false;
+    $("savewav").disabled = false;
     await transcribePcm(pcm, info);
     status(currentText().trim() ? "Fertig. Du kannst den Text kopieren oder speichern." : "Es wurde keine Sprache erkannt.");
   } catch (err) {
@@ -425,14 +493,23 @@ async function stopMic(andTranscribe) {
 }
 
 async function boot() {
-  fillLangs();
-  const [wasm, vad, para, lid, mt] = await Promise.all([
-    pickWasm("tinyasr"),
-    getBytes("silero_vad.onnx"),
-    getBytes("tinypar.tpar").catch(() => null),
-    getBytes("tinylid.bin").catch(() => null),
-    threads > 1 ? pickWasm("tinyasr-mt").catch(() => null) : null,
-  ]);
+  if (!$("lang").options.length) fillLangs();
+  ready = false;
+  setBusy(true);
+  if (worker) worker.terminate();
+  for (const k of Object.keys(loaded)) delete loaded[k];
+  for (const k of Object.keys(loading)) delete loading[k];
+  const threads = threadCount();
+  if (!bootPack) {
+    const [wasm, vad, para, lid] = await Promise.all([
+      pickWasm("tinyasr"),
+      getBytes("silero_vad.onnx"),
+      getBytes("tinypar.tpar").catch(() => null),
+      getBytes("tinylid.bin").catch(() => null),
+    ]);
+    bootPack = { wasm, vad, para, lid };
+  }
+  const mt = threads > 1 ? await pickWasm("tinyasr-mt").catch(() => null) : null;
   worker = new Worker("worker.js");
   worker.onmessage = ev => {
     if (ev.data.type === "ready") {
@@ -446,6 +523,9 @@ async function boot() {
       status("Fehler: " + ev.data.text);
     }
   };
+  const wasm = bootPack.wasm.slice(0), vad = bootPack.vad.slice(0);
+  const para = bootPack.para ? bootPack.para.slice(0) : null;
+  const lid = bootPack.lid ? bootPack.lid.slice(0) : null;
   const transfer = [wasm, vad];
   if (para) transfer.push(para);
   if (lid) transfer.push(lid);
@@ -454,10 +534,13 @@ async function boot() {
 }
 
 $("mic").onclick = async () => {
-  if (!ready) return;
+  if (!ready || starting) return;
   if (recording) { await stopMic(true); return; }
+  starting = true;
+  $("mic").disabled = true;
   try { await startMic(); }
-  catch (err) { status("Mikrofon: " + err.message + " — bitte den Zugriff erlauben."); }
+  catch (err) { status("Mikrofon: " + err.message + " — bitte den Zugriff erlauben."); setBusy(false); }
+  finally { starting = false; }
 };
 $("file").onchange = () => {
   const f = $("file").files[0];
@@ -475,6 +558,33 @@ $("copy").onclick = async () => {
 $("txt").onclick = () => download("diktat.txt", currentText() + "\n", "text/plain");
 $("srt").onclick = () => download("diktat.srt", toSrt(words.length ? words : [...liveOpen, ...liveTail]), "text/plain");
 $("clear").onclick = () => { words = []; liveOpen = []; liveTail = []; render(); status("Text geleert."); };
+$("out").onclick = ev => {
+  const w = ev.target.closest(".w");
+  if (!w || !audioUrl) return;
+  const pl = $("player");
+  pl.hidden = false;
+  pl.currentTime = +w.dataset.t;
+  pl.play();
+};
+$("player").ontimeupdate = () => {
+  const t = $("player").currentTime;
+  let cur = null;
+  $("out").querySelectorAll(".w").forEach(w => {
+    w.classList.remove("now");
+    if (+w.dataset.t <= t) cur = w;
+  });
+  if (cur) cur.classList.add("now");
+};
+$("savewav").onclick = () => {
+  if (!recChunks.length) return;
+  download("diktat-aufnahme.wav", wavBlob(recChunks), "audio/wav");
+};
+$("threads").onchange = () => boot().catch(err => status("Start fehlgeschlagen: " + err.message));
+document.addEventListener("dragover", ev => ev.preventDefault());
+document.addEventListener("drop", ev => {
+  ev.preventDefault();
+  if (ev.dataTransfer.files[0]) transcribeFile(ev.dataTransfer.files[0]);
+});
 $("lang").onchange = () => {
   if (isAuto()) status("Die Sprache wird vor dem Erkennen automatisch gewählt.");
   else {

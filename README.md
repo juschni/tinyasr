@@ -2,6 +2,45 @@
 
 **tinyasr** is a lightweight speech recognition library and collection of quantized INT4 Zipformer models bringing competitive, multilingual ASR accuracy at a tiny download size (~30–38 MiB per model) for 75 languages to every device — mobile, desktop, and browser (WebAssembly).
 
+## Für den Alltag: Diktat (Deutsch)
+
+Diese Anleitung ist für die fertige Spracherkennung gedacht. Audio bleibt auf dem Gerät; es wird nichts hochgeladen.
+
+### Web-App auf dem Handy oder im Browser
+
+1. Die Seite `app/` im Browser öffnen (am Handy am besten in Chrome oder Safari).
+2. Beim ersten Besuch lädt die App das deutsche Modell (etwa 31 MB). Der Fortschritt steht oben.
+3. **Aufnahme starten**, sprechen, **Stopp**. Oder **Datei wählen** für eine vorhandene Audio- oder Videodatei.
+4. Der Text erscheint darunter. **Kopieren**, **.txt** oder **.srt** (Untertitel mit Zeiten).
+5. Sprache oben umstellen, falls die Aufnahme nicht Deutsch ist. Jede Sprache lädt ihr eigenes Modell, einmalig.
+6. Installieren: im Browser-Menü „Zum Home-Bildschirm hinzufügen“ bzw. „App installieren“. Danach startet Diktat wie eine App und funktioniert ohne Netz, sobald das Modell einmal geladen wurde.
+
+Lokal starten (am Rechner):
+
+```bash
+python3 app/serve.py 8080
+# dann http://127.0.0.1:8080/ öffnen
+```
+
+Hinweise: Das Mikrofon braucht HTTPS oder localhost. Auf dem iPhone Safari die Seite nach dem ersten Laden einmal neu öffnen, falls die Installation nicht angeboten wird. Die Erkennung läuft vollständig im Browser (WebAssembly).
+
+### Kommandozeile am Rechner
+
+Voraussetzung: [ffmpeg](https://ffmpeg.org/) und ein aktuelles Rust (1.85 oder neuer; getestet mit 1.101). Die Modelle liegen im Ordner `models/`.
+
+```bash
+cargo build --release --manifest-path cli/Cargo.toml
+./cli/target/release/transcribe aufnahme.m4a -l de
+./cli/target/release/transcribe video.mp4 -l de --json
+```
+
+- `-l de` wählt die Sprache (Standard ist Deutsch).
+- `--json` gibt Text und Wortzeiten aus.
+- `--srt` schreibt Untertitel.
+- `--models ordner` falls die Modelle nicht unter `models/` liegen.
+
+Die Bibliothek selbst bleibt unverändert; die Kommandozeile liegt extra unter `cli/`.
+
 **Live Web Demo**: https://dkaraush.github.io/tinyasr/web/
 
 **HuggingFace**: https://huggingface.co/TelegramMessenger/TinyASR

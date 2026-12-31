@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f4d3a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Diktat">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="description" content="Sprache lokal auf dem Gerät in Text umwandeln. Audio bleibt auf dem Handy.">
+  <meta property="og:title" content="Diktat">
+  <meta property="og:image" content="/og.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <title>Diktat – Sprache zu Text</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">Lokal auf diesem Gerät</p>
+      <h1>Diktat</h1>
+      <p class="lead">Nimm Sprache auf oder wähle eine Audio- oder Videodatei. Der Text entsteht hier im Browser — nichts wird hochgeladen.</p>
+    </header>
+
+    <section class="card">
+      <label class="field">
+        <span>Sprache der Aufnahme</span>
+        <select id="lang"></select>
+      </label>
+
+      <div class="actions">
+        <button type="button" id="mic" class="primary" disabled>Aufnahme starten</button>
+        <label class="filebtn" id="filebtn">
+          Datei wählen
+          <input type="file" id="file" accept="audio/*,video/*,.wav,.mp3,.m4a,.ogg,.webm,.mp4,.mov,.aac,.flac">
+        </label>
+      </div>
+
+      <p id="status" class="status">App wird geladen …</p>
+      <div id="progressWrap" class="progress-wrap" hidden>
+        <progress id="progress" max="1" value="0"></progress>
+        <span id="progressLabel"></span>
+      </div>
+      <p id="timer" class="timer" hidden>0:00</p>
+      <audio id="player" controls hidden></audio>
+    </section>
+
+    <section class="card">
+      <div class="out-head">
+        <h2>Text</h2>
+        <div class="out-actions">
+          <button type="button" id="copy" disabled>Kopieren</button>
+          <button type="button" id="txt" disabled>.txt</button>
+          <button type="button" id="srt" disabled>.srt</button>
+          <button type="button" id="clear" disabled>Leeren</button>
+        </div>
+      </div>
+      <div id="out" class="out" tabindex="0">
+        <span class="empty">Hier erscheint der erkannte Text.</span>
+      </div>
+    </section>
+
+    <section class="help card">
+      <h2>So geht’s</h2>
+      <ol>
+        <li>Beim ersten Mal lädt die App das Sprachmodell (etwa 31&nbsp;MB). Danach bleibt es auf dem Gerät.</li>
+        <li>Tippe auf <strong>Aufnahme starten</strong> und sprich. Mit <strong>Stopp</strong> beginnt die Erkennung.</li>
+        <li>Oder wähle eine vorhandene Datei. Kopiere den Text oder speichere ihn als .txt bzw. .srt.</li>
+        <li>Zum Installieren: im Browser-Menü „Zum Home-Bildschirm“ bzw. „App installieren“. Danach funktioniert Diktat auch ohne Netz, sobald das Modell einmal geladen wurde.</li>
+      </ol>
+      <p class="note">Auf dem iPhone muss die Seite über HTTPS oder localhost geöffnet sein, sonst gibt Safari das Mikrofon nicht frei. Nach dem ersten Besuch die Seite einmal neu laden, falls die Installation hakt.</p>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

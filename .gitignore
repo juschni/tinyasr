@@ -1,3 +1,5 @@
 target/
 examples/
 Cargo.lock
+!cli/Cargo.lock
+app/__cursor/

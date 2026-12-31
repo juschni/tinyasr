@@ -1,0 +1,17 @@
+{
+  "name": "Diktat – Sprache zu Text",
+  "short_name": "Diktat",
+  "description": "Sprache lokal auf dem Gerät in Text umwandeln. Audio verlässt das Handy nicht.",
+  "lang": "de",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f4f1ea",
+  "theme_color": "#1f4d3a",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

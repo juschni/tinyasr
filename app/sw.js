@@ -1,4 +1,4 @@
-const CACHE = "diktat-v5";
+const CACHE = "diktat-v6";
 const SHELL = [
   "./",
   "./index.html",

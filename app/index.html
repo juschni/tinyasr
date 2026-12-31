@@ -25,14 +25,15 @@
     <header>
       <p class="eyebrow">Lokal auf diesem Gerät</p>
       <h1>Diktat</h1>
-      <p class="lead">Nimm Sprache auf oder wähle eine Audio- oder Videodatei. Der Text entsteht hier im Browser — nichts wird hochgeladen.</p>
+      <p class="lead">Aufnehmen oder Datei wählen. Der Text entsteht hier im Browser — nichts wird hochgeladen.</p>
     </header>
 
     <section class="card">
       <label class="field">
-        <span>Sprache der Aufnahme</span>
+        <span>Sprache</span>
         <select id="lang"></select>
       </label>
+      <p class="hint">Deutsch ist vorausgewählt. „Automatisch erkennen“ hört kurz hin und wählt die Sprache selbst.</p>
 
       <div class="actions">
         <button type="button" id="mic" class="primary" disabled>Aufnahme starten</button>
@@ -49,6 +50,23 @@
       </div>
       <p id="timer" class="timer" hidden>0:00</p>
       <audio id="player" controls hidden></audio>
+
+      <details class="advanced">
+        <summary>Erweitert</summary>
+        <label class="field">
+          <span>Genauigkeit</span>
+          <select id="beam">
+            <option value="4" selected>Genau (Standard)</option>
+            <option value="1">Schnell</option>
+          </select>
+        </label>
+        <p class="hint">„Genau“ ist die normale Qualität der Bibliothek. „Schnell“ ist etwas ungenauer, dafür flotter.</p>
+        <label class="field">
+          <span>Eigene Wörter</span>
+          <input type="text" id="words" maxlength="200" placeholder="z. B. Namen, Orte, Fachbegriffe">
+        </label>
+        <p class="hint">Seltene Wörter, getrennt durch Komma. Die Erkennung bevorzugt sie dann eher.</p>
+      </details>
     </section>
 
     <section class="card">
@@ -61,6 +79,7 @@
           <button type="button" id="clear" disabled>Leeren</button>
         </div>
       </div>
+      <p class="hint">Satzzeichen und Großschreibung setzt die Erkennung selbst. „.srt“ speichert Untertitel mit Zeiten.</p>
       <div id="out" class="out" tabindex="0">
         <span class="empty">Hier erscheint der erkannte Text.</span>
       </div>
@@ -69,14 +88,15 @@
     <section class="help card">
       <h2>So geht’s</h2>
       <ol>
-        <li>Beim ersten Mal lädt die App das Sprachmodell (etwa 31&nbsp;MB). Danach bleibt es auf dem Gerät.</li>
-        <li>Tippe auf <strong>Aufnahme starten</strong> und sprich. Mit <strong>Stopp</strong> beginnt die Erkennung.</li>
-        <li>Oder wähle eine vorhandene Datei. Kopiere den Text oder speichere ihn als .txt bzw. .srt.</li>
-        <li>Zum Installieren: im Browser-Menü „Zum Home-Bildschirm“ bzw. „App installieren“. Danach funktioniert Diktat auch ohne Netz, sobald das Modell einmal geladen wurde.</li>
+        <li>Beim ersten Mal lädt die App das Sprachmodell. Der Fortschritt steht oben.</li>
+        <li><strong>Aufnahme starten</strong>, sprechen, <strong>Stopp</strong>. Währenddessen erscheint schon Text.</li>
+        <li>Oder <strong>Datei wählen</strong>. Danach kopieren oder als .txt bzw. .srt speichern.</li>
+        <li>Installieren: Browser-Menü „Zum Home-Bildschirm“ bzw. „App installieren“. Danach geht Diktat auch ohne Netz, sobald das Modell einmal geladen wurde.</li>
       </ol>
-      <p class="note">Auf dem iPhone muss die Seite über HTTPS oder localhost geöffnet sein, sonst gibt Safari das Mikrofon nicht frei. Nach dem ersten Besuch die Seite einmal neu laden, falls die Installation hakt.</p>
+      <p class="note">Auf dem iPhone braucht das Mikrofon HTTPS. Nach dem ersten Besuch die Seite einmal neu öffnen, falls die Installation hakt.</p>
     </section>
   </main>
+  <script src="langs.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

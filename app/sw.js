@@ -1,9 +1,10 @@
-const CACHE = "diktat-v1";
+const CACHE = "diktat-v2";
 const SHELL = [
   "./",
   "./index.html",
   "./app.css",
   "./app.js",
+  "./langs.js",
   "./worker.js",
   "./manifest.webmanifest",
   "./icon-192.png",

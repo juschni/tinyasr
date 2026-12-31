@@ -1,79 +1,30 @@
 const $ = id => document.getElementById(id);
-const LANGS = [
-  ["de", "Deutsch", "fr-de.tzf", 32.3],
-  ["fr", "Französisch", "fr-de.tzf", 32.3],
-  ["en", "Englisch", "en-ru-uk.tzf", 33.4],
-  ["ru", "Russisch", "en-ru-uk.tzf", 33.4],
-  ["uk", "Ukrainisch", "en-ru-uk.tzf", 33.4],
-  ["es", "Spanisch", "en-es-it-pt.tzf", 32.2],
-  ["it", "Italienisch", "en-es-it-pt.tzf", 32.2],
-  ["pt", "Portugiesisch", "en-es-it-pt.tzf", 32.2],
-  ["nl", "Niederländisch", "nl-sv-no-da-is-af.tzf", 36.5],
-  ["sv", "Schwedisch", "nl-sv-no-da-is-af.tzf", 36.5],
-  ["no-Bokmål", "Norwegisch (Bokmål)", "nl-sv-no-da-is-af.tzf", 36.5],
-  ["no-Nynorsk", "Norwegisch (Nynorsk)", "nl-sv-no-da-is-af.tzf", 36.5],
-  ["da", "Dänisch", "nl-sv-no-da-is-af.tzf", 36.5],
-  ["is", "Isländisch", "nl-sv-no-da-is-af.tzf", 36.5],
-  ["af", "Afrikaans", "nl-sv-no-da-is-af.tzf", 36.5],
-  ["pl", "Polnisch", "pl-cs-sk.tzf", 31.8],
-  ["cs", "Tschechisch", "pl-cs-sk.tzf", 31.8],
-  ["sk", "Slowakisch", "pl-cs-sk.tzf", 31.8],
-  ["tr", "Türkisch", "tr-az.tzf", 31.3],
-  ["az", "Aserbaidschanisch", "tr-az.tzf", 31.3],
-  ["ar", "Arabisch", "ar.tzf", 31.3],
-  ["he", "Hebräisch", "he.tzf", 36.1],
-  ["fa", "Persisch", "fa.tzf", 35.8],
-  ["hi", "Hindi", "hi-mr-ur.tzf", 31.8],
-  ["ur", "Urdu", "hi-mr-ur.tzf", 31.8],
-  ["bn", "Bengalisch", "bn.tzf", 34.2],
-  ["zh-Hans", "Chinesisch (vereinfacht)", "zh.tzf", 37.2],
-  ["zh-Hant", "Chinesisch (traditionell)", "zh.tzf", 37.2],
-  ["ja", "Japanisch", "ja.tzf", 37.0],
-  ["ko", "Koreanisch", "ko.tzf", 36.0],
-  ["vi", "Vietnamesisch", "vi.tzf", 35.1],
-  ["th", "Thai", "th-lo.tzf", 35.1],
-  ["id", "Indonesisch", "id-ms.tzf", 31.3],
-  ["ms", "Malaiisch", "id-ms.tzf", 31.3],
-  ["el", "Griechisch", "el.tzf", 34.2],
-  ["hu", "Ungarisch", "hu-fi-et.tzf", 36.2],
-  ["fi", "Finnisch", "hu-fi-et.tzf", 36.2],
-  ["et", "Estnisch", "hu-fi-et.tzf", 36.2],
-  ["ro", "Rumänisch", "ro-sq.tzf", 35.1],
-  ["bg", "Bulgarisch", "bg-sr-hr-bs-sl-mk.tzf", 35.8],
-  ["hr", "Kroatisch", "bg-sr-hr-bs-sl-mk.tzf", 35.8],
-  ["sr", "Serbisch", "bg-sr-hr-bs-sl-mk.tzf", 35.8],
-  ["sl", "Slowenisch", "bg-sr-hr-bs-sl-mk.tzf", 35.8],
-  ["bs", "Bosnisch", "bg-sr-hr-bs-sl-mk.tzf", 35.8],
-  ["mk", "Mazedonisch", "bg-sr-hr-bs-sl-mk.tzf", 35.8],
-  ["sq", "Albanisch", "ro-sq.tzf", 35.1],
-  ["lt", "Litauisch", "lt-lv.tzf", 35.1],
-  ["lv", "Lettisch", "lt-lv.tzf", 35.1],
-  ["be", "Belarussisch", "be.tzf", 35.1],
-  ["ka", "Georgisch", "ka-hy.tzf", 35.1],
-  ["hy", "Armenisch", "ka-hy.tzf", 35.1],
-  ["kk", "Kasachisch", "kk-ky.tzf", 36.0],
-  ["uz-Latn", "Usbekisch", "uz.tzf", 34.2],
-];
-
+const LANGS = window.DIKTAT_LANGS;
 const MODEL_BASES = ["models/", "__cursor/assets/models/", "../models/"];
 const status = t => { $("status").textContent = t; };
-const langInfo = () => LANGS.find(l => l[0] === $("lang").value) || LANGS[0];
+const isAuto = () => $("lang").value === "auto";
+const langInfo = code => LANGS.find(l => l[0] === (code || $("lang").value)) || LANGS[0];
+const beam = () => +$("beam").value || 4;
+const hotwords = () => $("words").value.trim();
 
-let worker, ready = false, recording = null, recChunks = [], recStarted = 0, timerId = 0;
-let words = [], busy = false;
+let worker, ready = false, lidReady = false, recording = null, recChunks = [], recStarted = 0, timerId = 0;
+let words = [], liveOpen = [], liveTail = [], busy = false, live = false;
 const loaded = {}, loading = {};
 
 function fillLangs() {
-  $("lang").innerHTML = LANGS.map(([code, name]) => `<option value="${code}">${name}</option>`).join("");
+  $("lang").innerHTML = `<option value="auto">Automatisch erkennen</option>` +
+    LANGS.map(([code, name]) => `<option value="${code}">${name}</option>`).join("");
   $("lang").value = "de";
 }
 
 function setBusy(b) {
   busy = b;
   $("mic").disabled = !ready || (b && !recording);
-  $("lang").disabled = b;
-  $("file").disabled = b;
-  $("filebtn").classList.toggle("disabled", b);
+  $("lang").disabled = b || !!recording;
+  $("file").disabled = b || !!recording;
+  $("filebtn").classList.toggle("disabled", b || !!recording);
+  $("beam").disabled = b || !!recording;
+  $("words").disabled = b || !!recording;
 }
 
 function showProgress(on, value, label) {
@@ -94,13 +45,18 @@ function joinWords(ws) {
   return s;
 }
 
+function currentText() {
+  const extra = joinWords([...liveOpen, ...liveTail]);
+  const base = joinWords(words);
+  if (!extra) return base;
+  if (!base) return extra;
+  return base + (extra.startsWith("\n") ? extra : " " + extra);
+}
+
 function render() {
-  const text = joinWords(words);
-  if (!text) {
-    $("out").innerHTML = '<span class="empty">Hier erscheint der erkannte Text.</span>';
-  } else {
-    $("out").textContent = text;
-  }
+  const text = currentText();
+  if (!text) $("out").innerHTML = '<span class="empty">Hier erscheint der erkannte Text.</span>';
+  else $("out").textContent = text;
   const has = !!text.trim();
   $("copy").disabled = $("txt").disabled = $("srt").disabled = $("clear").disabled = !has;
 }
@@ -163,9 +119,7 @@ async function gunzip(buf) {
 
 async function fetchModelFile(name) {
   const paths = [];
-  for (const base of MODEL_BASES) {
-    paths.push(base + name + ".gz", base + name);
-  }
+  for (const base of MODEL_BASES) paths.push(base + name + ".gz", base + name);
   return fetchFirst(paths);
 }
 
@@ -248,12 +202,75 @@ function concatPcm(chunks) {
   return x;
 }
 
-async function transcribePcm(x) {
-  const [code, name, file, mb] = langInfo();
+function applyEvents(evs) {
+  for (const e of evs || []) {
+    if (e.type === "commit") {
+      words.push(...e.words);
+      liveOpen = [];
+      liveTail = [];
+    } else if (e.type === "replace") {
+      words = e.words.slice();
+      liveOpen = [];
+      liveTail = [];
+    } else if (e.type === "partial") {
+      liveOpen = e.open || [];
+      liveTail = e.tail || [];
+    }
+  }
+  render();
+}
+
+function detect(pcm) {
+  const candidates = [...new Set(LANGS.map(l => l[0].split("-")[0].split("_")[0]))].join(",");
+  return new Promise((resolve, reject) => {
+    const on = ev => {
+      if (ev.data.type === "detected") {
+        worker.removeEventListener("message", on);
+        resolve(ev.data);
+      } else if (ev.data.type === "error") {
+        worker.removeEventListener("message", on);
+        reject(new Error(ev.data.text));
+      }
+    };
+    worker.addEventListener("message", on);
+    const copy = pcm.slice();
+    worker.postMessage({ type: "detect", x: copy, candidates }, [copy.buffer]);
+  });
+}
+
+function mapDetected(code) {
+  if (!code) return null;
+  const exact = LANGS.find(l => l[0] === code);
+  if (exact) return exact;
+  const base = code.split("-")[0];
+  return LANGS.find(l => l[0] === base || l[0].split("-")[0] === base) || null;
+}
+
+async function resolveLang(pcm) {
+  if (!isAuto()) return langInfo();
+  if (!lidReady) {
+    status("Automatische Erkennung ist nicht bereit. Es wird Deutsch verwendet.");
+    return langInfo("de");
+  }
+  status("Sprache wird erkannt …");
+  const r = await detect(pcm);
+  const hit = mapDetected(r.lang);
+  if (hit && r.p >= 0.35) {
+    status(`Erkannte Sprache: ${hit[1]}`);
+    return hit;
+  }
+  status("Sprache unsicher. Es wird Deutsch verwendet.");
+  return langInfo("de");
+}
+
+async function transcribePcm(x, info) {
+  const [code, name, file, mb] = info;
   await getModel(file, mb, name);
   status("Sprache wird erkannt …");
   showProgress(true, 0, "0 %");
   words = [];
+  liveOpen = [];
+  liveTail = [];
   render();
   await new Promise((resolve, reject) => {
     const on = ev => {
@@ -261,7 +278,7 @@ async function transcribePcm(x) {
       if (m.type === "partial") { words = m.words; render(); }
       else if (m.type === "progress") {
         showProgress(true, m.done, `${Math.round(m.done * 100)} %`);
-        status(`Sprache wird erkannt … ${Math.round(m.done * 100)} %`);
+        status(`Text wird erstellt … ${Math.round(m.done * 100)} %`);
       } else if (m.type === "filedone") {
         worker.removeEventListener("message", on);
         words = m.words || [];
@@ -274,20 +291,20 @@ async function transcribePcm(x) {
       }
     };
     worker.addEventListener("message", on);
-    worker.postMessage({ type: "file", file, x, lang: code }, [x.buffer]);
+    worker.postMessage({ type: "file", file, x, lang: code, beam: beam(), words: hotwords() }, [x.buffer]);
   });
 }
 
 async function transcribeFile(file) {
-  if (!ready || busy) return;
-  if (recording) await stopMic(false);
+  if (!ready || busy || recording) return;
   setBusy(true);
   try {
     status(`Datei wird gelesen: ${file.name}`);
     const pcm = await decodeTo16k(await file.arrayBuffer());
     $("player").src = URL.createObjectURL(file);
     $("player").hidden = false;
-    await transcribePcm(pcm);
+    const info = await resolveLang(pcm);
+    await transcribePcm(pcm, info);
     status(words.length ? "Fertig. Du kannst den Text kopieren oder speichern." : "Es wurde keine Sprache erkannt.");
   } catch (err) {
     status("Die Datei konnte nicht gelesen werden: " + err.message);
@@ -329,7 +346,27 @@ function tick() {
 
 async function startMic() {
   recChunks = [];
-  const rec = await openMic(x => recChunks.push(x.slice()));
+  words = [];
+  liveOpen = [];
+  liveTail = [];
+  render();
+  live = !isAuto();
+  if (live) {
+    const info = langInfo();
+    await getModel(info[2], info[3], info[1]);
+    await new Promise((resolve, reject) => {
+      const on = ev => {
+        if (ev.data.type === "started") { worker.removeEventListener("message", on); resolve(); }
+        else if (ev.data.type === "error") { worker.removeEventListener("message", on); reject(new Error(ev.data.text)); }
+      };
+      worker.addEventListener("message", on);
+      worker.postMessage({ type: "start", file: info[2], lang: info[0], beam: beam(), words: hotwords() });
+    });
+  }
+  const rec = await openMic(x => {
+    recChunks.push(x.slice());
+    if (live) worker.postMessage({ type: "audio", x }, [x.buffer]);
+  });
   recording = rec;
   recStarted = Date.now();
   $("timer").hidden = false;
@@ -338,7 +375,9 @@ async function startMic() {
   $("mic").textContent = "Stopp";
   $("mic").classList.add("live");
   $("mic").disabled = false;
-  status("Aufnahme läuft … sprich jetzt.");
+  setBusy(false);
+  $("mic").disabled = false;
+  status(live ? "Aufnahme läuft … der Text erscheint gleich." : "Aufnahme läuft … nach Stopp wird die Sprache erkannt.");
 }
 
 async function stopMic(andTranscribe) {
@@ -354,12 +393,30 @@ async function stopMic(andTranscribe) {
   try {
     const pcm = concatPcm(recChunks);
     if (pcm.length < 1600) {
+      if (live) worker.postMessage({ type: "stop" });
+      live = false;
       status("Die Aufnahme war zu kurz.");
       return;
     }
-    await transcribePcm(pcm);
-    status(words.length ? "Fertig. Du kannst den Text kopieren oder speichern." : "Es wurde keine Sprache erkannt.");
+    const wasLive = live;
+    if (wasLive) {
+      await new Promise((resolve, reject) => {
+        const on = ev => {
+          if (ev.data.type === "events") applyEvents(ev.data.ev);
+          else if (ev.data.type === "stopped") { worker.removeEventListener("message", on); resolve(); }
+          else if (ev.data.type === "error") { worker.removeEventListener("message", on); reject(new Error(ev.data.text)); }
+        };
+        worker.addEventListener("message", on);
+        worker.postMessage({ type: "stop" });
+      });
+      live = false;
+    }
+    // Nach der Aufnahme noch einmal mit dem genaueren Datei-Durchlauf, wie die Bibliothek es vorsieht.
+    const info = wasLive || !isAuto() ? langInfo() : await resolveLang(pcm);
+    await transcribePcm(pcm, info);
+    status(currentText().trim() ? "Fertig. Du kannst den Text kopieren oder speichern." : "Es wurde keine Sprache erkannt.");
   } catch (err) {
+    live = false;
     status("Aufnahme fehlgeschlagen: " + err.message);
   } finally {
     showProgress(false);
@@ -369,23 +426,31 @@ async function stopMic(andTranscribe) {
 
 async function boot() {
   fillLangs();
-  const [wasm, vad, para, mt] = await Promise.all([
+  const [wasm, vad, para, lid, mt] = await Promise.all([
     pickWasm("tinyasr"),
     getBytes("silero_vad.onnx"),
     getBytes("tinypar.tpar").catch(() => null),
+    getBytes("tinylid.bin").catch(() => null),
     threads > 1 ? pickWasm("tinyasr-mt").catch(() => null) : null,
   ]);
   worker = new Worker("worker.js");
   worker.onmessage = ev => {
     if (ev.data.type === "ready") {
       ready = true;
+      lidReady = !!ev.data.lid;
       setBusy(false);
-      status("Bereit. Deutsch ist vorausgewählt. Beim ersten Erkennen lädt das Modell.");
+      status("Bereit. Deutsch ist vorausgewählt.");
+    } else if (ev.data.type === "events") {
+      applyEvents(ev.data.ev);
     } else if (ev.data.type === "error") {
       status("Fehler: " + ev.data.text);
     }
   };
-  worker.postMessage({ type: "init", wasm, vad, para, mt, threads }, [wasm, vad].concat(para ? [para] : []).concat(mt ? [mt] : []));
+  const transfer = [wasm, vad];
+  if (para) transfer.push(para);
+  if (lid) transfer.push(lid);
+  if (mt) transfer.push(mt);
+  worker.postMessage({ type: "init", wasm, vad, para, lid, mt, threads }, transfer);
 }
 
 $("mic").onclick = async () => {
@@ -394,21 +459,28 @@ $("mic").onclick = async () => {
   try { await startMic(); }
   catch (err) { status("Mikrofon: " + err.message + " — bitte den Zugriff erlauben."); }
 };
-$("file").onchange = () => $("file").files[0] && transcribeFile($("file").files[0]);
+$("file").onchange = () => {
+  const f = $("file").files[0];
+  $("file").value = "";
+  if (f) transcribeFile(f);
+};
 $("copy").onclick = async () => {
   try {
-    await navigator.clipboard.writeText(joinWords(words));
+    await navigator.clipboard.writeText(currentText());
     status("Text kopiert.");
   } catch {
     status("Kopieren hat nicht geklappt. Markiere den Text und kopiere ihn von Hand.");
   }
 };
-$("txt").onclick = () => download("diktat.txt", joinWords(words) + "\n", "text/plain");
-$("srt").onclick = () => download("diktat.srt", toSrt(words), "text/plain");
-$("clear").onclick = () => { words = []; render(); status("Text geleert."); };
+$("txt").onclick = () => download("diktat.txt", currentText() + "\n", "text/plain");
+$("srt").onclick = () => download("diktat.srt", toSrt(words.length ? words : [...liveOpen, ...liveTail]), "text/plain");
+$("clear").onclick = () => { words = []; liveOpen = []; liveTail = []; render(); status("Text geleert."); };
 $("lang").onchange = () => {
-  const [, name, file, mb] = langInfo();
-  if (!loaded[file]) status(`${name}: das Modell (etwa ${mb} MB) lädt beim nächsten Erkennen.`);
+  if (isAuto()) status("Die Sprache wird vor dem Erkennen automatisch gewählt.");
+  else {
+    const [, name, file, mb] = langInfo();
+    if (!loaded[file]) status(`${name}: das Modell (etwa ${mb} MB) lädt beim nächsten Erkennen.`);
+  }
 };
 
 if ("serviceWorker" in navigator) {

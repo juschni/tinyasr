@@ -10,10 +10,11 @@ Diese Anleitung ist für die fertige Spracherkennung gedacht. Audio bleibt auf d
 
 1. Die Seite `app/` im Browser öffnen (am Handy am besten in Chrome oder Safari).
 2. Beim ersten Besuch lädt die App das deutsche Modell (etwa 31 MB). Der Fortschritt steht oben.
-3. **Aufnahme starten**, sprechen, **Stopp**. Oder **Datei wählen** für eine vorhandene Audio- oder Videodatei.
+3. **Aufnahme starten**, sprechen, **Stopp**. Während der Aufnahme erscheint schon Text. Oder **Datei wählen**.
 4. Der Text erscheint darunter. **Kopieren**, **.txt** oder **.srt** (Untertitel mit Zeiten).
-5. Sprache oben umstellen, falls die Aufnahme nicht Deutsch ist. Jede Sprache lädt ihr eigenes Modell, einmalig.
-6. Installieren: im Browser-Menü „Zum Home-Bildschirm hinzufügen“ bzw. „App installieren“. Danach startet Diktat wie eine App und funktioniert ohne Netz, sobald das Modell einmal geladen wurde.
+5. Sprache oben umstellen, falls die Aufnahme nicht Deutsch ist. „Automatisch erkennen“ wählt die Sprache selbst. Jede Sprache lädt ihr eigenes Modell, einmalig.
+6. Unter **Erweitert**: Genau/Schnell und eigene Wörter (Namen, Fachbegriffe). Für den Alltag nichts davon nötig.
+7. Installieren: im Browser-Menü „Zum Home-Bildschirm hinzufügen“ bzw. „App installieren“. Danach startet Diktat wie eine App und funktioniert ohne Netz, sobald das Modell einmal geladen wurde.
 
 Lokal starten (am Rechner):
 
@@ -34,9 +35,12 @@ cargo build --release --manifest-path cli/Cargo.toml
 ./cli/target/release/transcribe video.mp4 -l de --json
 ```
 
-- `-l de` wählt die Sprache (Standard ist Deutsch).
+- `-l de` wählt die Sprache (Standard ist Deutsch). `-l auto` erkennt die Sprache.
 - `--json` gibt Text und Wortzeiten aus.
 - `--srt` schreibt Untertitel.
+- `--beam 4` ist genau (Standard), `--beam 1` ist schneller.
+- `--words "Name, Ort"` bevorzugt eigene Wörter.
+- `--list-langs` zeigt die Sprachcodes.
 - `--models ordner` falls die Modelle nicht unter `models/` liegen.
 
 Die Bibliothek selbst bleibt unverändert; die Kommandozeile liegt extra unter `cli/`.

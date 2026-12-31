@@ -44,8 +44,9 @@ h2 { margin: 0; font-size: 18px; }
   margin: 0 0 14px;
   box-shadow: var(--shadow);
 }
-.field { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
-select, button, .filebtn {
+.field { display: grid; gap: 6px; font-size: 14px; color: var(--muted); margin-top: 10px; }
+.field:first-child { margin-top: 0; }
+select, button, .filebtn, input[type="text"] {
   font: inherit;
   color: var(--text);
   background: var(--bg);
@@ -54,7 +55,10 @@ select, button, .filebtn {
   min-height: 48px;
   padding: 10px 14px;
 }
-select { width: 100%; }
+select, input[type="text"] { width: 100%; }
+.hint { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
+.advanced { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+.advanced summary { cursor: pointer; font-weight: 650; }
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
 button, .filebtn { cursor: pointer; text-align: center; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 650; }

@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use flate2::read::GzDecoder;
+use tinyasr::lid::Model as LidModel;
 use tinyasr::{Models, Transcription, Word};
 
 const SAMPLE_RATE: usize = 16_000;
@@ -124,12 +125,16 @@ const LANG_MODEL: &[(&str, &str)] = &[
 fn usage(code: i32) -> ! {
     eprintln!(
         "\
-Verwendung: transcribe <datei> [-l de] [--json] [--srt] [--models <ordner>]
+Verwendung: transcribe <datei> [-l de] [--json] [--srt] [--beam 4] [--words \"...\"] [--models <ordner>]
+       transcribe --list-langs
 
   <datei>              Audio- oder Videodatei (alles, was ffmpeg lesen kann)
-  -l, --lang <code>    Sprache, Standard: de
+  -l, --lang <code>    Sprache, Standard: de. auto = Sprache erkennen
   --json               JSON mit Text und Wortzeiten
   --srt                Untertitel im SRT-Format
+  --beam <n>           4 = genau (Standard), 1 = schnell
+  --words <liste>      eigene Wörter, durch Komma getrennt
+  --list-langs         verfügbare Sprachcodes anzeigen
   --models <ordner>    Ordner mit den .tzf.gz-Modellen
   -h, --help           diese Hilfe
 
@@ -139,10 +144,13 @@ Die Erkennung läuft lokal. ffmpeg muss installiert sein."
 }
 
 struct Args {
-    file: PathBuf,
+    file: Option<PathBuf>,
     lang: String,
     json: bool,
     srt: bool,
+    beam: usize,
+    words: String,
+    list_langs: bool,
     models: Option<PathBuf>,
 }
 
@@ -151,6 +159,9 @@ fn parse_args() -> Args {
     let mut lang = String::from("de");
     let mut json = false;
     let mut srt = false;
+    let mut beam = tinyasr::DEFAULT_BEAM;
+    let mut words = String::new();
+    let mut list_langs = false;
     let mut models = None;
     let mut it = env::args().skip(1);
     while let Some(a) = it.next() {
@@ -158,8 +169,19 @@ fn parse_args() -> Args {
             "-h" | "--help" => usage(0),
             "--json" => json = true,
             "--srt" => srt = true,
+            "--list-langs" => list_langs = true,
             "-l" | "--lang" => {
                 lang = it.next().unwrap_or_else(|| usage(2));
+            }
+            "--beam" => {
+                beam = it.next().unwrap_or_else(|| usage(2)).parse().unwrap_or_else(|_| usage(2));
+                if beam != 1 && beam != 4 {
+                    eprintln!("--beam erlaubt nur 1 (schnell) oder 4 (genau).");
+                    usage(2);
+                }
+            }
+            "--words" => {
+                words = it.next().unwrap_or_else(|| usage(2));
             }
             "--models" => {
                 models = Some(PathBuf::from(it.next().unwrap_or_else(|| usage(2))));
@@ -177,8 +199,10 @@ fn parse_args() -> Args {
             }
         }
     }
-    let Some(file) = file else { usage(2) };
-    Args { file, lang, json, srt, models }
+    if !list_langs && file.is_none() {
+        usage(2);
+    }
+    Args { file, lang, json, srt, beam, words, list_langs, models }
 }
 
 fn norm_lang(lang: &str) -> String {
@@ -348,9 +372,11 @@ fn to_srt(words: &[Word]) -> String {
     out
 }
 
-fn transcribe(models: &Models, lang: &str, pcm: &[f32]) -> Result<Vec<Word>, String> {
-    let beam = tinyasr::DEFAULT_BEAM;
+fn transcribe(models: &Models, lang: &str, pcm: &[f32], beam: usize, hotwords: &str) -> Result<Vec<Word>, String> {
     let mut tr = Transcription::new(models, lang, beam).map_err(|e| e)?;
+    if !hotwords.trim().is_empty() {
+        tr.set_context(&[(hotwords, 1.3)], 0.0);
+    }
     for chunk in pcm.chunks(SAMPLE_RATE * 5) {
         tr.push(chunk);
     }
@@ -362,6 +388,29 @@ fn transcribe(models: &Models, lang: &str, pcm: &[f32]) -> Result<Vec<Word>, Str
     Ok(words)
 }
 
+fn detect_lang(dir: &Path, pcm: &[f32], threads: usize) -> Result<String, String> {
+    let lid_bytes = read_maybe_gz(dir, "tinylid.bin")?;
+    let vad = read_maybe_gz(dir, "silero_vad.onnx")?;
+    let mut lid = LidModel::from_bytes(&lid_bytes).map_err(|e| e.to_string())?;
+    lid.set_vad(&vad).map_err(|e| e.to_string())?;
+    lid.set_threads(threads);
+    let candidates: Vec<&str> = LANG_MODEL.iter().map(|(c, _)| *c).collect();
+    match lid.detect(pcm, &candidates) {
+        Some((lang, p)) if p >= 0.35 => {
+            eprintln!("Erkannte Sprache: {lang} ({:.0}%)", p * 100.0);
+            Ok(lang)
+        }
+        Some((lang, p)) => {
+            eprintln!("Sprache unsicher ({lang}, {:.0}%). Es wird Deutsch verwendet.", p * 100.0);
+            Ok("de".into())
+        }
+        None => {
+            eprintln!("Keine Sprache erkannt. Es wird Deutsch verwendet.");
+            Ok("de".into())
+        }
+    }
+}
+
 fn main() {
     if let Err(e) = run() {
         eprintln!("{e}");
@@ -371,13 +420,29 @@ fn main() {
 
 fn run() -> Result<(), String> {
     let args = parse_args();
-    let lang_key = norm_lang(&args.lang);
-    let model_file = model_for(&lang_key).ok_or_else(|| {
-        format!("Unbekannte Sprache '{}'. Beispiele: de, en, fr, es.", args.lang)
-    })?;
+    if args.list_langs {
+        let mut codes: Vec<&str> = LANG_MODEL.iter().map(|(c, _)| *c).collect();
+        codes.sort_unstable();
+        codes.dedup();
+        println!("{}", codes.join(" "));
+        return Ok(());
+    }
+    let file = args.file.as_ref().unwrap();
     let dir = find_models_dir(args.models.as_deref())?;
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).min(4);
 
-    eprintln!("Lade Modell für {} …", args.lang);
+    eprintln!("Lese {} …", file.display());
+    let pcm = decode_audio(file)?;
+
+    let mut lang_key = norm_lang(&args.lang);
+    if lang_key == "auto" {
+        lang_key = norm_lang(&detect_lang(&dir, &pcm, threads)?);
+    }
+    let model_file = model_for(&lang_key).ok_or_else(|| {
+        format!("Unbekannte Sprache '{}'. Beispiele: de, en, fr, es, auto.", args.lang)
+    })?;
+
+    eprintln!("Lade Modell für {} …", lang_key);
     let asr = read_maybe_gz(&dir, model_file)?;
     let vad = read_maybe_gz(&dir, "silero_vad.onnx")?;
     let para = read_maybe_gz(&dir, "tinypar.tpar").ok();
@@ -386,7 +451,6 @@ fn run() -> Result<(), String> {
     if let Some(p) = para.as_deref() {
         let _ = models.set_para(Some(p));
     }
-    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).min(4);
     models.set_threads(threads);
 
     // Modellcode: exakter Treffer, sonst die übergebene Sprache (one_lang mappt Varianten).
@@ -400,12 +464,10 @@ fn run() -> Result<(), String> {
                 norm_lang(c).split('-').next() == lang_key.split('-').next()
             })
         })
-        .unwrap_or(args.lang.as_str());
+        .unwrap_or(lang_key.as_str());
 
-    eprintln!("Lese {} …", args.file.display());
-    let pcm = decode_audio(&args.file)?;
     eprintln!("Erkenne {:.1} s Audio …", pcm.len() as f32 / SAMPLE_RATE as f32);
-    let words = transcribe(&models, lang, &pcm)?;
+    let words = transcribe(&models, lang, &pcm, args.beam, &args.words)?;
     let text = join_words(&words);
 
     let mut stdout = io::stdout().lock();

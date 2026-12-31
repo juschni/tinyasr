@@ -431,7 +431,7 @@ fn detect_lang(dir: &Path, pcm: &[f32], threads: usize, show_probs: bool) -> Res
         let speech = lid.speech(pcm).unwrap_or_else(|| pcm.to_vec());
         let probs = lid.predict(&speech, tinyasr::lid::Mode::Fast);
         let top = lid.top(&probs, 5);
-        let line = top.iter().map(|(l, p)| format!("{l} {:.0}%", p * 100.0)).collect::<Vec<_>>().join(" · ");
+        let line = top.iter().map(|(l, p)| format!("{} {:.0}%", if *l == "other" { "andere" } else { *l }, p * 100.0)).collect::<Vec<_>>().join(" · ");
         eprintln!("Sprachen: {line}");
     }
     match lid.detect(pcm, &candidates) {

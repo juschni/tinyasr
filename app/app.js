@@ -28,6 +28,23 @@ function threadCount() {
 let worker, ready = false, lidReady = false, recording = null, recChunks = [], recStarted = 0, timerId = 0;
 let words = [], liveOpen = [], liveTail = [], busy = false, live = false, starting = false;
 let audioUrl = null, bootPack = null, autoRec = null;
+const mediaEl = () => $("videoPlayer").hidden ? $("player") : $("videoPlayer");
+function hidePlayers() {
+  for (const id of ["player", "videoPlayer"]) {
+    $(id).pause();
+    $(id).removeAttribute("src");
+    $(id).hidden = true;
+  }
+}
+function showMedia(url, video) {
+  hidePlayers();
+  const el = video ? $("videoPlayer") : $("player");
+  el.src = url;
+  el.hidden = false;
+}
+function isVideoFile(file) {
+  return (file.type || "").startsWith("video/") || /\.(mp4|mov|webm|mkv)$/i.test(file.name || "");
+}
 const loaded = {}, loading = {};
 
 function fillLangs() {
@@ -315,6 +332,26 @@ function nameOf(code) {
   return hit ? hit[1] : code;
 }
 
+async function resolveRecordingLang(pcm, liveLang) {
+  const seconds = pcm.length / 16000;
+  const kept = withPack(langInfo(liveLang || "de"));
+  if (!lidReady) return kept;
+  status("Sprache wird geprüft …");
+  const r = await detect(pcm);
+  showLid(r.top);
+  const hit = mapDetected(r.lang);
+  // Unsure audio must not replace the language already used for the live text.
+  // Short clips need a clearly stronger detection before the language may change.
+  if (!hit || hit[0] === kept[0]) return kept;
+  const need = seconds < 2.5 ? 0.7 : 0.55;
+  if (r.p < need) {
+    status(`Erkannte Sprache bleibt ${kept[1]}.`);
+    return kept;
+  }
+  status(`Erkannte Sprache: ${hit[1]}`);
+  return hit;
+}
+
 async function resolveLang(pcm) {
   if (!isAuto()) return withPack(langInfo());
   if (!lidReady) {
@@ -373,8 +410,7 @@ async function transcribeFile(file) {
     const pcm = await decodeTo16k(await file.arrayBuffer());
     if (audioUrl) URL.revokeObjectURL(audioUrl);
     audioUrl = URL.createObjectURL(file);
-    $("player").src = audioUrl;
-    $("player").hidden = false;
+    showMedia(audioUrl, isVideoFile(file));
     $("savewav").disabled = true;
     const info = await resolveLang(pcm);
     await transcribePcm(pcm, info);
@@ -524,14 +560,21 @@ async function stopMic(andTranscribe) {
       live = false;
     }
     // Nach der Aufnahme noch einmal mit dem genaueren Datei-Durchlauf.
-    const info = isAuto() ? await resolveLang(pcm) : withPack(langInfo());
+    const liveText = currentText();
+    const liveLang = autoRec?.lang || (isAuto() ? "de" : $("lang").value);
+    const info = isAuto() ? await resolveRecordingLang(pcm, liveLang) : withPack(langInfo());
     autoRec = null;
     if (audioUrl) URL.revokeObjectURL(audioUrl);
     audioUrl = URL.createObjectURL(wavBlob(recChunks));
-    $("player").src = audioUrl;
-    $("player").hidden = false;
+    showMedia(audioUrl, false);
     $("savewav").disabled = false;
     await transcribePcm(pcm, info);
+    if (!currentText().trim() && liveText.trim()) {
+      words = [];
+      liveOpen = [];
+      liveTail = [];
+      $("out").textContent = liveText;
+    }
     status(currentText().trim() ? "Fertig. Du kannst den Text kopieren oder speichern." : emptyHint);
   } catch (err) {
     live = false;
@@ -611,9 +654,7 @@ $("srt").onclick = () => download("diktat.srt", toSrt(words.length ? words : [..
 $("clear").onclick = () => {
   words = []; liveOpen = []; liveTail = [];
   render();
-  $("player").pause();
-  $("player").removeAttribute("src");
-  $("player").hidden = true;
+  hidePlayers();
   if (audioUrl) URL.revokeObjectURL(audioUrl);
   audioUrl = null;
   status("Text geleert.");
@@ -621,20 +662,22 @@ $("clear").onclick = () => {
 $("out").onclick = ev => {
   const w = ev.target.closest(".w");
   if (!w || !audioUrl) return;
-  const pl = $("player");
+  const pl = mediaEl();
   pl.hidden = false;
   pl.currentTime = +w.dataset.t;
   pl.play();
 };
-$("player").ontimeupdate = () => {
-  const t = $("player").currentTime;
+function markPlaying() {
+  const t = mediaEl().currentTime;
   let cur = null;
   $("out").querySelectorAll(".w").forEach(w => {
     w.classList.remove("now");
     if (+w.dataset.t <= t) cur = w;
   });
   if (cur) cur.classList.add("now");
-};
+}
+$("player").ontimeupdate = markPlaying;
+$("videoPlayer").ontimeupdate = markPlaying;
 $("savewav").onclick = () => {
   if (!recChunks.length) return;
   download("diktat-aufnahme.wav", wavBlob(recChunks), "audio/wav");
@@ -646,7 +689,7 @@ document.addEventListener("drop", ev => {
   if (ev.dataTransfer.files[0]) transcribeFile(ev.dataTransfer.files[0]);
 });
 $("lang").onchange = () => {
-  if (isAuto()) status("Die Sprache wird vor dem Erkennen automatisch gewählt.");
+  if (isAuto()) status("Die Sprache wird aus der Aufnahme gewählt, während gesprochen wird und danach.");
   else {
     const [, name, file, mb] = langInfo();
     if (!loaded[file]) status(`${name}: das Modell (etwa ${mb} MB) lädt beim nächsten Erkennen.`);

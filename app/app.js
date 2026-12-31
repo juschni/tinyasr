@@ -7,6 +7,9 @@ function userFacing(err) {
   if (/Failed to fetch|NetworkError|nicht gefunden|Load failed/i.test(m)) {
     return "Die benötigten Dateien sind gerade nicht erreichbar. Bitte die Seite einmal mit Netz laden.";
   }
+  if (/decode audio|Unable to decode|Decoding failed|EncodingError|NotSupportedError/i.test(m)) {
+    return "Die Datei enthält keinen lesbaren Ton.";
+  }
   return m.replace(/\.\.\/models\/\S+/g, "Modell").replace(/models\/\S+/g, "Modell");
 }
 const emptyHint = "Kein Text erkannt. Prüfe die Sprache oder wähle „Automatisch erkennen“.";
@@ -27,7 +30,7 @@ function threadCount() {
 
 let worker, ready = false, lidReady = false, recording = null, recChunks = [], recStarted = 0, timerId = 0;
 let words = [], liveOpen = [], liveTail = [], busy = false, live = false, starting = false;
-let audioUrl = null, bootPack = null, autoRec = null;
+let audioUrl = null, bootPack = null, autoRec = null, settling = false;
 const mediaEl = () => $("videoPlayer").hidden ? $("player") : $("videoPlayer");
 function hidePlayers() {
   for (const id of ["player", "videoPlayer"]) {
@@ -268,6 +271,7 @@ function concatPcm(chunks) {
 }
 
 function applyEvents(evs, reset) {
+  if (settling || (autoRec && !autoRec.locked)) return;
   if (reset) { words = []; liveOpen = []; liveTail = []; }
   for (const e of evs || []) {
     if (e.type === "commit") {
@@ -343,21 +347,121 @@ function nameOf(code) {
 
 const shortLangHint = "Aufnahme zu kurz, um die Sprache sicher zu erkennen – bitte Sprache auswählen oder länger sprechen.";
 
-async function resolveRecordingLang(pcm, liveLang) {
-  const seconds = pcm.length / 16000;
-  const kept = withPack(langInfo(liveLang || "de"));
-  if (!lidReady) return { info: kept, p: 0, sure: false, top: null };
-  status("Sprache wird geprüft …");
-  const r = await detect(pcm);
-  showLid(r.top);
-  const heard = heardLang(r);
-  const need = seconds < 2.5 ? 0.7 : 0.55;
-  if (heard.hit && heard.p >= need) {
-    status(`Erkannte Sprache: ${heard.hit[1]}`);
-    return { info: heard.hit, p: heard.p, sure: true, top: heard.hit };
+function scriptOf(code) {
+  const cyr = new Set(["ru", "uk", "be", "bg", "mk", "sr", "kk", "ky", "tg", "mn"]);
+  if (cyr.has(code)) return "cyrillic";
+  if (code === "ar" || code === "fa" || code === "ur") return "arabic";
+  if (code === "he") return "hebrew";
+  if (code === "el") return "greek";
+  if (code === "hi" || code === "mr") return "devanagari";
+  if (code === "bn" || code === "as") return "bengali";
+  if (code === "th" || code === "lo") return "thai";
+  if (code === "ko") return "hangul";
+  if (code === "ja") return "japanese";
+  if (code === "zh" || code === "yue") return "han";
+  return "latin";
+}
+
+function plausibleText(text, code) {
+  const letters = String(text || "").replace(/[^\p{L}]/gu, "");
+  if (letters.length < 2) return false;
+  const kind = scriptOf(code);
+  const counts = {
+    latin: (letters.match(/\p{Script=Latin}/gu) || []).length,
+    cyrillic: (letters.match(/\p{Script=Cyrillic}/gu) || []).length,
+    arabic: (letters.match(/\p{Script=Arabic}/gu) || []).length,
+    hebrew: (letters.match(/\p{Script=Hebrew}/gu) || []).length,
+    greek: (letters.match(/\p{Script=Greek}/gu) || []).length,
+    devanagari: (letters.match(/\p{Script=Devanagari}/gu) || []).length,
+    bengali: (letters.match(/\p{Script=Bengali}/gu) || []).length,
+    thai: (letters.match(/\p{Script=Thai}/gu) || []).length,
+    hangul: (letters.match(/\p{Script=Hangul}/gu) || []).length,
+    japanese: (letters.match(/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/gu) || []).length,
+    han: (letters.match(/\p{Script=Han}/gu) || []).length,
+  };
+  return (counts[kind] || 0) >= Math.ceil(letters.length * 0.6);
+}
+
+function lidProb(top, code) {
+  const hit = (top || []).find(t => t.lang === code || (t.lang || "").split("-")[0] === code);
+  return hit ? hit.p : 0;
+}
+
+function candidateLangs(r, starter) {
+  const out = [];
+  const add = info => {
+    if (info && !out.some(x => x[0] === info[0])) out.push(info);
+  };
+  add(withPack(langInfo(starter || "de")));
+  for (const t of r.top || []) {
+    if (!t.lang || t.lang === "other") continue;
+    add(mapDetected(t.lang));
+    if (out.length >= 4) break;
   }
-  status(`Erkannte Sprache bleibt ${kept[1]}.`);
-  return { info: kept, p: heard.p, sure: false, top: heard.hit };
+  return out;
+}
+
+async function recognizeWords(pcm, info) {
+  const [code, name, file] = info;
+  await getModel(file, info[3], name);
+  return await new Promise((resolve, reject) => {
+    const on = ev => {
+      const m = ev.data;
+      if (m.type === "filedone") {
+        worker.removeEventListener("message", on);
+        resolve(m.words || []);
+      } else if (m.type === "error") {
+        worker.removeEventListener("message", on);
+        reject(new Error(m.text));
+      }
+    };
+    worker.addEventListener("message", on);
+    const copy = pcm.slice();
+    worker.postMessage({ type: "file", file, x: copy, lang: code, beam: beam(), words: hotwords() }, [copy.buffer]);
+  });
+}
+
+async function transcribeAutoRecording(pcm, starter) {
+  status("Sprache wird geprüft …");
+  const r = lidReady ? await detect(pcm) : { lang: starter || "de", p: 0, top: [] };
+  showLid(r.top);
+  const seconds = pcm.length / 16000;
+  const heard = heardLang(r);
+  const clearLead = heard.hit && heard.p >= 0.7 && heard.p >= (lidProb(r.top, (r.top?.[1] || {}).lang) + 0.25);
+  if (seconds >= 4 && clearLead) {
+    status(`Erkannte Sprache: ${heard.hit[1]}`);
+    await transcribePcm(pcm, heard.hit);
+    if (currentText().trim()) return heard.hit;
+  }
+  const candidates = candidateLangs(r, starter);
+  const tried = [];
+  for (const info of candidates) {
+    status(`Sprache wird geprüft: ${info[1]} …`);
+    const got = await recognizeWords(pcm, info);
+    const text = joinWords(got).trim();
+    tried.push({ info, words: got, text, ok: plausibleText(text, info[0]), lid: lidProb(r.top, info[0]) });
+  }
+  const good = tried.filter(t => t.ok);
+  good.sort((a, b) => b.lid - a.lid || b.text.length - a.text.length);
+  const starterHit = good.find(t => t.info[0] === (starter || "de"));
+  if (starterHit && good[0] && good[0].lid - starterHit.lid < 0.18) {
+    good.splice(good.indexOf(starterHit), 1);
+    good.unshift(starterHit);
+  }
+  if (!good.length) {
+    words = [];
+    liveOpen = [];
+    liveTail = [];
+    render();
+    return null;
+  }
+  const best = good[0];
+  words = best.words;
+  liveOpen = [];
+  liveTail = [];
+  render();
+  status(`Erkannte Sprache: ${best.info[1]}`);
+  return best.info;
 }
 
 async function resolveLang(pcm) {
@@ -463,15 +567,17 @@ function tick() {
 }
 
 async function startMic() {
+  const permit = await navigator.mediaDevices.getUserMedia({ audio: true });
+  permit.getTracks().forEach(t => t.stop());
+  const info = isAuto() ? withPack(langInfo("de")) : withPack(langInfo());
+  await getModel(info[2], info[3], info[1]);
   recChunks = [];
   words = [];
   liveOpen = [];
   liveTail = [];
   render();
   live = true;
-  const info = isAuto() ? withPack(langInfo("de")) : withPack(langInfo());
-  autoRec = isAuto() ? { lang: "de", file: info[2], busy: false, checked: 0, locked: false } : null;
-  await getModel(info[2], info[3], info[1]);
+  autoRec = isAuto() ? { lang: "de", file: info[2], busy: false, checked: 0, locked: false, pendingLang: "" } : null;
   if (!autoRec) {
     await new Promise((resolve, reject) => {
       const on = ev => {
@@ -511,9 +617,12 @@ async function maybeDetectLive() {
     const r = await detect(pcm);
     showLid(r.top);
     const heard = heardLang(r);
-    if (heard.hit && heard.p >= 0.55 && recording && autoRec) {
-      const changed = heard.hit[0] !== autoRec.lang || !autoRec.locked;
-      if (changed) {
+    const runner = (r.top || []).find(t => t.lang && t.lang !== "other" && mapDetected(t.lang)?.[0] !== heard.hit?.[0]);
+    const confident = heard.hit && heard.p >= 0.62 && heard.p - (runner?.p || 0) >= 0.18;
+    if (confident && recording && autoRec) {
+      if (autoRec.pendingLang !== heard.hit[0]) {
+        autoRec.pendingLang = heard.hit[0];
+      } else if (heard.hit[0] !== autoRec.lang || !autoRec.locked) {
         await getModel(heard.hit[2], heard.hit[3], heard.hit[1]);
         if (!recording || !autoRec) return;
         autoRec.lang = heard.hit[0];
@@ -538,6 +647,8 @@ async function maybeDetectLive() {
         });
         status(`Aufnahme läuft … erkannt: ${heard.hit[1]}`);
       }
+    } else if (autoRec) {
+      autoRec.pendingLang = "";
     }
   } catch (err) {
     console.warn(err);
@@ -555,6 +666,7 @@ async function stopMic(andTranscribe) {
   $("mic").classList.remove("live");
   if (rec) closeMic(rec);
   if (!andTranscribe) return;
+  settling = true;
   setBusy(true);
   try {
     const pcm = concatPcm(recChunks);
@@ -582,41 +694,40 @@ async function stopMic(andTranscribe) {
     }
     // Nach der Aufnahme noch einmal mit dem genaueren Datei-Durchlauf.
     const liveWords = words.slice();
-    const liveLang = autoRec?.lang || (isAuto() ? "de" : $("lang").value);
-    const liveLocked = !!autoRec?.locked;
-    const decision = isAuto() ? await resolveRecordingLang(pcm, liveLang) : { info: withPack(langInfo()), sure: true, p: 1, top: null };
+    const starter = autoRec?.lang || "de";
     autoRec = null;
     if (audioUrl) URL.revokeObjectURL(audioUrl);
     audioUrl = URL.createObjectURL(wavBlob(recChunks));
     showMedia(audioUrl, false);
     $("savewav").disabled = false;
-    await transcribePcm(pcm, decision.info);
-    if (isAuto() && !currentText().trim() && decision.top && decision.top[0] !== decision.info[0]) {
-      await transcribePcm(pcm, decision.top);
-      decision.info = decision.top;
-    }
-    const shown = currentText().trim();
-    const unsure = isAuto() && !decision.sure && decision.p < 0.58;
-    if (unsure && (!shown || decision.info[0] !== liveLang || !liveLocked)) {
-      words = [];
-      liveOpen = [];
-      liveTail = [];
-      render();
-      status(shortLangHint);
-    } else if (!shown && liveWords.length && (!isAuto() || liveLocked)) {
-      words = liveWords;
-      liveOpen = [];
-      liveTail = [];
-      render();
-      status("Fertig. Du kannst den Text kopieren oder speichern.");
+    if (isAuto()) {
+      const picked = await transcribeAutoRecording(pcm, starter);
+      if (!currentText().trim()) {
+        status(pcm.length < 4 * 16000 ? shortLangHint : emptyHint);
+      } else {
+        status("Fertig. Du kannst den Text kopieren oder speichern.");
+      }
+      if (!picked && liveWords.length && plausibleText(joinWords(liveWords), starter)) {
+        words = liveWords;
+        render();
+        status("Fertig. Du kannst den Text kopieren oder speichern.");
+      }
     } else {
-      status(shown ? "Fertig. Du kannst den Text kopieren oder speichern." : emptyHint);
+      await transcribePcm(pcm, withPack(langInfo()));
+      if (!currentText().trim() && liveWords.length) {
+        words = liveWords;
+        liveOpen = [];
+        liveTail = [];
+        render();
+      }
+      status(currentText().trim() ? "Fertig. Du kannst den Text kopieren oder speichern." : emptyHint);
     }
   } catch (err) {
     live = false;
     autoRec = null;
     status("Aufnahme fehlgeschlagen. " + userFacing(err));
   } finally {
+    settling = false;
     showProgress(false);
     setBusy(false);
   }
@@ -669,7 +780,11 @@ $("mic").onclick = async () => {
   starting = true;
   $("mic").disabled = true;
   try { await startMic(); }
-  catch (err) { status("Mikrofon nicht verfügbar. Bitte den Zugriff erlauben."); setBusy(false); }
+  catch (err) {
+    status("Mikrofon nicht verfügbar. Bitte den Zugriff erlauben.");
+    setBusy(false);
+    render();
+  }
   finally { starting = false; }
 };
 $("file").onchange = () => {
